@@ -594,6 +594,34 @@ def sic_to_sector(sic):
     return "기타"
 
 
+def sic_lookup(cik):
+    """data.sec.gov 회사 정보 앞부분(수 KB)만 읽어 업종코드를 얻습니다."""
+    url = f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json"
+    for i in range(2):
+        wait = 0.12 - (time.time() - _last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.time()
+        try:
+            with SEC.get(url, timeout=(5, 10), stream=True, headers={"Accept-Encoding": "identity"}) as r:
+                if r.status_code == 404:
+                    return ["", ""]
+                if r.status_code != 200:
+                    time.sleep(2)
+                    continue
+                head = b""
+                for chunk in r.iter_content(2048):
+                    head += chunk
+                    if b'"sicDescription"' in head and len(head) > 600 or len(head) > 8192:
+                        break
+            m = re.search(rb'"sic"\s*:\s*"(\d*)"', head)
+            d = re.search(rb'"sicDescription"\s*:\s*"([^"]*)"', head)
+            return [m.group(1).decode() if m else "", d.group(1).decode("utf-8", "ignore") if d else ""]
+        except Exception:
+            time.sleep(1)
+    return ["", ""]
+
+
 def enrich(f13, cmap):
     """보유 종목마다 섹터(sx)와 시가총액(mc)을 붙이고, 섹터별 비중을 계산합니다."""
     smap = load_json(SECTOR_FILE, {})
@@ -629,7 +657,7 @@ def enrich(f13, cmap):
         got = 0
         for fr in frames:
             for concept in ("us-gaap/CommonStockSharesOutstanding", "dei/EntityCommonStockSharesOutstanding"):
-                r = sec_get(f"https://data.sec.gov/api/xbrl/frames/{concept}/shares/{fr}.json", tries=2)
+                r = sec_get(f"https://data.sec.gov/api/xbrl/frames/{concept}/shares/{fr}.json", tries=2, timeout=60)
                 if r is None:
                     continue
                 try:
@@ -654,16 +682,12 @@ def enrich(f13, cmap):
     t0 = time.time()
     done_n = 0
     for cik in need[:budget]:
-        if time.time() - t0 > 360:          # 한 번에 6분까지만, 나머지는 다음 실행 때
+        if time.time() - t0 > 300:          # 한 번에 5분까지만, 나머지는 다음 실행 때
             break
         done_n += 1
-        r = sec_get("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK="
-                    f"{cik}&type=ZZZZ&dateb=&owner=include&count=10&output=atom", tries=2, timeout=30)
-        if r is None:
-            continue
-        m = re.search(rb"<assigned-sic>\s*(\d+)\s*</assigned-sic>", r.content)
-        d = re.search(rb"<assigned-sic-desc>\s*(.*?)\s*</assigned-sic-desc>", r.content)
-        sics[cik] = [m.group(1).decode() if m else "", d.group(1).decode("utf-8", "ignore") if d else ""]
+        sics[cik] = sic_lookup(cik)
+        if done_n % 200 == 0:
+            save_json(SECTOR_FILE, smap)
     if need:
         log(f"섹터: 업종코드 {done_n}개 조회 ({time.time() - t0:.0f}초, 남은 {max(0, len(need) - done_n)}개)")
     save_json(SECTOR_FILE, smap)
@@ -801,12 +825,23 @@ def main():
         h["tk"] = cmap.get(h["c"], "")
     for e in g_events:
         e["tk"] = cmap.get(e["c"], "")
+    import signal
+
+    def _alarm(*_):
+        raise TimeoutError("시간 초과")
+    signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(540)                       # 섹터·시총 단계는 최대 9분
     try:
         sectors = enrich(f13, cmap)
+        signal.alarm(0)
     except Exception as e:
         traceback.print_exc()
+        signal.alarm(0)
         status["errors"].append(f"섹터: {e}")
-        sectors = []
+        sectors = old.get("sectors", [])
+        for h in f13["holdings"] + f13["exits"]:
+            h.setdefault("sx", 12)
+            h.setdefault("mc", None)
 
     # 13F 이후 새로 5% 이상 신고된 종목은 보유 목록에 추가(매수 반영)
     held = {h["c"] for h in f13["holdings"]}
