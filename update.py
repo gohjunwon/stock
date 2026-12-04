@@ -40,7 +40,7 @@ FILER_BY_CIK = {f["cik"]: f for f in FILERS}
 MS_CIK = FILERS[0]["cik"]   # (예전 이름 유지) cik를 따로 주지 않을 때의 기본값
 WINDOW_DAYS = 60        # 화면에 합산해서 보여줄 기간(최근 2달)
 FETCH_DAYS = 150        # 13G 이전 지분율 비교용으로 조금 더 길게 받아 둠
-SCHEMA = 3  # data.json 형식 번호 (3: 버크셔+듀케인)
+SCHEMA = 4  # data.json 형식 번호 (3: 버크셔+듀케인, 4: 천 달러 단위 보정)
 
 UA = os.environ.get("SEC_UA", "").strip() or "BD_Holdings_Tracker admin@bd-holdings-tracker.io"
 SEC = requests.Session()
@@ -215,6 +215,13 @@ def parse_13f(acc, cik=None):
         x["v"] += val
         x["s"] += sh
         total += val
+    # 일부 기관(듀케인 등)은 규정이 바뀐 뒤에도 금액을 '천 달러' 단위로 적습니다 → 주당 가격 중앙값이 2달러 미만이면 1000배
+    pxs = sorted(x["v"] / x["s"] for x in rows.values() if x["s"] > 0 and x["v"] > 0)
+    if pxs and pxs[len(pxs) // 2] < 2:
+        for x in rows.values():
+            x["v"] *= 1000
+        total *= 1000
+        log(f"13F {acc}: 금액이 천 달러 단위로 보여 1000배로 맞춤")
     log(f"13F {acc}: 행 {count}개 → 종목 {len(rows)}개, 합계 ${total/1e9:,.1f}B")
     return {"acc": acc, "cik": cik or MS_CIK, "period": head.get("period", ""), "filed": filed, "rows": rows, "total": total}
 
@@ -574,6 +581,10 @@ def norm_name(s):
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 TICKER_RE = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|AMEX|BATS|CBOE|OTC\w*|TSX|LON)\s*:\s*([A-Z][A-Z0-9.\-]{0,6})\)")
 MS_RE = re.compile(r"Berkshire|Buffett|Duquesne|Druckenmiller|버크셔|버핏|드러켄밀러|듀케인", re.I)
+# 매매가 아닌 인물 기사(어록·사망·조언·'만약' 등)는 제외
+NOISE_RE = re.compile(r"death|died|dies|passed away|funeral|warn|letter|lesson|advice|quote|wisdom|secret|\brules?\b|"
+                      r"would|wouldn't|could|should|if you|how to|^(?:why|what|how)\b|like buffett|copy|retire|"
+                      r"annual meeting|tracker|foundation|\bgates\b|사망|별세|어록|조언|비결|교훈", re.I)
 B_RE = re.compile(r"Berkshire|Buffett|버크셔|버핏", re.I)
 
 
@@ -603,7 +614,7 @@ def build_news(cache):
             if not k or k in store:
                 continue
             # 제목에서 버크셔·버핏·듀케인·드러켄밀러가 '주어'인 매매 기사만 남김
-            if not MS_RE.search(title) or ANALYST_RE.search(title) or not OWN_RE.search(title):
+            if not MS_RE.search(title) or ANALYST_RE.search(title) or not OWN_RE.search(title) or NOISE_RE.search(title):
                 continue
             mm = MS_RE.search(title)
             ms_pos = mm.start()
@@ -623,7 +634,8 @@ def build_news(cache):
             got += 1
         time.sleep(1)
     cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
-    for k in [k for k, v in store.items() if v["d"] < cutoff or ANALYST_RE.search(v["t"]) or not OWN_RE.search(v["t"])]:
+    for k in [k for k, v in store.items() if v["d"] < cutoff or ANALYST_RE.search(v["t"]) or not OWN_RE.search(v["t"])
+              or NOISE_RE.search(v["t"]) or not MS_RE.search(v["t"])]:
         del store[k]
     for v in store.values():            # 예전에 저장된 기사도 회사명·티커를 다시 뽑음
         tm = TICKER_RE.search(v["t"]) or TICKER2_RE.search(v["t"])
@@ -989,7 +1001,7 @@ def main():
     cmap = load_json(CUSIP_FILE, {})
     status = {"lastChecked": NOW.strftime("%Y-%m-%d %H:%M UTC"), "ok": True, "errors": []}
     old = load_json(DATA_FILE, {})
-    if old.get("schema") != SCHEMA:          # 추적 기관이 바뀌면 예전 기관의 기록은 버림
+    if (old.get("schema") or 0) < 3:         # 추적 기관이 바뀌면 예전 기관의 기록은 버림
         for k in ("g", "news", "guru_hist", "f4"):
             cache.pop(k, None)
         old = {}
