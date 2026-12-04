@@ -901,6 +901,20 @@ def main():
             extra.append({"c": e["c"], "tk": e.get("tk", ""), "n": e["n"], "pct": e["pct"], "d": e["d"], "u": e["u"]})
             held.add(e["c"])
 
+    gurus_data = old.get("gurus")
+    try:
+        import gurus
+        gurus.U = sys.modules[__name__]
+        signal.alarm(420)                   # 대가 분석 단계는 최대 7분
+        g = gurus.build(f13, SECTORS)
+        signal.alarm(0)
+        if g:
+            gurus_data = g
+    except Exception as e:
+        signal.alarm(0)
+        traceback.print_exc()
+        status["errors"].append(f"대가 분석: {e}")
+
     data = {
         "schema": SCHEMA,
         "updated": NOW.strftime("%Y-%m-%d %H:%M UTC"),
@@ -911,6 +925,7 @@ def main():
         "news": news,
         "extra": extra,
         "sectors": sectors,
+        "gurus": gurus_data,
         "sectorNames": SECTORS,
         "agg": aggregate(f13, g_events, news, cmap),
     }

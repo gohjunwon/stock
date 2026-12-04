@@ -62,6 +62,17 @@ a.ext{color:var(--accent)}
 .tok{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .tok input{flex:1 1 200px;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:14px}
 .tok button{border:1px solid var(--line);background:var(--ink);color:var(--card);border-radius:10px;padding:8px 14px;font-size:14px}
+.rank{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--card);font-weight:800;font-size:13px}
+.score{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.gbars{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:8px}
+.gb{font-size:11px;color:var(--sub);text-align:center}
+.gb i{display:block;height:6px;border-radius:3px;background:var(--line);margin:3px 0;overflow:hidden}
+.gb i b{display:block;height:100%;background:var(--accent)}
+@media (prefers-color-scheme: dark){.gb i b{background:#5aa2ff}}
+.why{font-size:12.5px;color:var(--sub);margin-top:6px;line-height:1.55}
+.why b{color:var(--ink);font-weight:600}
+.philo{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:13px;line-height:1.65;color:var(--sub)}
+.philo b{color:var(--ink)}
 .bars{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
 .bar{display:grid;grid-template-columns:92px 1fr 56px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
 .bar i{display:block;height:9px;border-radius:5px;background:var(--accent)}
@@ -87,6 +98,7 @@ a.ext{color:var(--accent)}
   <button data-t="buy">매수</button>
   <button data-t="sell">매도</button>
   <button data-t="hold">보유 종목</button>
+  <button data-t="guru">투자 대가 TOP10</button>
   <button data-t="feed">소식</button>
   <button data-t="info">안내</button>
 </nav>
@@ -298,6 +310,45 @@ function vHold(){
     + `<h2>보유 종목 · 섹터 비중 큰 순 → 시총 큰 순</h2>` + cards;
 }
 
+const GURU = {
+  b:  {n:'워런 버핏', s:'버핏', d:'좋은 회사를 적당한 가격에.', r:['ROE(자기자본이익률) 높을수록', '영업이익률 높을수록', '최근 4년 모두 흑자(필수)', '장기부채를 이익 4년 안에 갚을 수 있는지', '잉여현금흐름 ÷ 시가총액(현금 수익률) 높을수록', '이익 성장·회사 규모(해자) 가산']},
+  d:  {n:'스탠리 드러켄밀러', s:'드러켄밀러', d:'추세를 타라 — 오르는 주식, 성장이 빨라지는 회사, 돈이 몰리는 곳.', r:['1년(없으면 6·3개월) 주가 상승률 높을수록', '주가가 200일 이동평균선 위', '매출 성장률과 그 가속(작년보다 더 빨리 성장)', '이익 성장률', '모건스탠리가 이번 분기 사들였으면 가산', '매출 역성장 종목 제외']},
+  l:  {n:'피터 린치', s:'린치', d:'성장에 비해 싼 주식(PEG)을 사라.', r:['PEG = PER ÷ 이익성장률(%) — 1 미만이면 좋음, 낮을수록', '이익성장률 10~30%가 가장 좋음(5~60% 밖은 제외)', '부채비율 낮을수록', '순현금(현금 − 장기부채) 많을수록']},
+  g:  {n:'벤저민 그레이엄', s:'그레이엄', d:'안전마진 — 튼튼한 회사를 내재가치보다 싸게.', r:['PER 15배 이하', 'PBR 1.5배 이하 또는 PER × PBR ≤ 22.5', '최근 4년 모두 흑자(필수), 이익이 3년 전보다 늘었을 것', '유동비율 2 이상(금융·부동산·유틸리티 제외)', '장기부채 ≤ 순유동자산', '그레이엄 수(√22.5×이익×자본) 대비 시총이 쌀수록 가산']},
+  gr: {n:'조엘 그린블랫', s:'그린블랫', d:'마법공식 — 좋은 사업(자본수익률)을 싼 값(이익수익률)에.', r:['이익수익률 = 영업이익 ÷ (시가총액 + 장기부채 − 현금)', '자본수익률 = 영업이익 ÷ (순운전자본 + 순유형자산)', '두 순위를 반씩 합산', '금융·부동산·유틸리티 제외']},
+};
+const GK = ['b','d','l','g','gr'];
+let GSEL = 'all';
+const pctTxt = (v, d=0) => v==null ? '-' : (v*100).toFixed(d) + '%';
+function guruCard(x, i, key){
+  const ms = x.ms && x.ms!=='hold' ? badge(ST[x.ms][0], ST[x.ms][1]) : '';
+  const big = key ? x.S[key] : x.t;
+  const bars = `<div class="gbars">${GK.map(k => `<div class="gb">${GURU[k].s}<i><b style="width:${x.S[k]||0}%"></b></i>${x.S[k]!=null?Math.round(x.S[k]):'—'}</div>`).join('')}</div>`;
+  const whys = (key ? [key] : GK.filter(k => x.why[k])).map(k => `<div><b>${GURU[k].s}</b> ${esc(x.why[k]||'평가 대상 아님')}</div>`).join('');
+  return `<div class="card"><div class="row1"><span class="rank">${i+1}</span><span class="tk">${esc(x.tk)}</span>
+      ${!key ? `<span class="badge b-${x.ag>=4?'buy':'mix'}">${x.ag}명 동의</span>` : ''}${ms}<span class="right score">${big!=null?big.toFixed(0):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
+    <div class="nm">${esc(x.n)} · ${esc(x.sec)} · 시총 ${capM(x.mc)}</div>
+    <div class="kv"><span>PER <b>${x.m.pe ?? '-'}</b></span><span>ROE <b>${pctTxt(x.m.roe)}</b></span><span>이익성장 <b>${pctTxt(x.m.eg3)}</b>/년</span><span>주가 <b class="${(x.m.mom||0)>0?'up':'dn'}">${x.m.mom!=null?(x.m.mom>0?'+':'')+pctTxt(x.m.mom):'-'}</b></span></div>
+    ${bars}<div class="why">${whys}</div></div>`;
+}
+function vGuru(){
+  const G = D.gurus;
+  if(!G) return '<div class="empty">아직 계산 전입니다. [지금 갱신]을 누르면 처음 계산까지 5분쯤 걸립니다.</div>';
+  const chips = `<div class="tools"><button class="chip ${GSEL==='all'?'on':''}" data-g="all">5인 종합</button>${GK.map(k => `<button class="chip ${GSEL===k?'on':''}" data-g="${k}">${GURU[k].s}</button>`).join('')}</div>`;
+  let head, list;
+  if(GSEL === 'all'){
+    head = `<div class="philo"><b>5인 종합 TOP 10</b> — 버핏·드러켄밀러·린치·그레이엄·그린블랫의 투자 원칙을 숫자 규칙으로 바꿔 각각 100점 만점으로 매긴 뒤 평균했습니다. 5명 중 4명 이상이 평가할 수 있는 종목만 순위에 넣고, 60점 이상 준 사람 수를 '동의'로 표시합니다.</div>`;
+    list = G.top.map((x,i) => guruCard(x, i, null)).join('');
+  } else {
+    const g = GURU[GSEL];
+    head = `<div class="philo"><b>${g.n}</b> — ${g.d}<ul style="margin:6px 0 0;padding-left:18px">${g.r.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+    list = (G.by[GSEL] || []).map((x,i) => guruCard(x, i, GSEL)).join('');
+  }
+  return chips + head + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>')
+    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 자료(${G.years[0]}~${G.years[G.years.length-1]}년) · 주가 ${G.dailyPrice.toLocaleString()}개는 최근 일봉, 나머지는 13F 분기말 가격 · 계산 ${esc(kst(G.asOf))}<br>
+      규칙으로 흉내 낸 것이지 실제 그 투자자가 고른 종목이 아닙니다. 투자 판단은 본인 책임입니다.</p>`;
+}
+
 function vFeed(){
   let E = D.g13.concat(D.news).filter(e => match(e.tk, e.n, e.t, e.c, e.p));
   if(FILTER === '13g') E = E.filter(e => e.src !== 'news'); else if(FILTER === 'news') E = E.filter(e => e.src === 'news');
@@ -333,7 +384,7 @@ function vInfo(){
 
 function render(){
   if(!D) return;
-  const v = {agg:vAgg, buy:()=>vSide('buy'), sell:()=>vSide('sell'), hold:vHold, feed:vFeed, info:vInfo}[TAB]();
+  const v = {agg:vAgg, buy:()=>vSide('buy'), sell:()=>vSide('sell'), hold:vHold, guru:vGuru, feed:vFeed, info:vInfo}[TAB]();
   $('#app').innerHTML = v;
   const q = $('#q');
   if(q){ q.oninput = () => { Q = q.value.trim(); LIMIT = 60; SL = {}; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos,pos); }; }
@@ -346,6 +397,7 @@ function render(){
     else { tokSet(''); runMsg('토큰이 맞지 않습니다. 권한(Actions: Read and write)과 저장소(stock)를 확인해 주세요.'); render(); }
   };
   const td = $('#tok-del'); if(td) td.onclick = () => { tokSet(''); runMsg('토큰을 지웠습니다.'); render(); };
+  document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { GSEL = b.dataset.g; render(); });
   document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { SORT = b.dataset.o; SL = {}; render(); });
   document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const i = +b.dataset.s; SL[i] = (SL[i] || (Q ? 30 : PER)) + 50; render(); });
   const m = $('#more'); if(m) m.onclick = () => { LIMIT += 100; render(); };
