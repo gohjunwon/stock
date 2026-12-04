@@ -321,7 +321,7 @@ const GK = ['b','d','l','g','gr'];
 const fmtD = d => d ? (+d.slice(5,7)) + '/' + (+d.slice(8,10)) : '-';
 const yf = tk => tk ? `<a class="ext src" href="https://finance.yahoo.com/quote/${encodeURIComponent(String(tk).replace('.','-'))}" target="_blank" rel="noopener">야후</a>` : '';
 const VB = {buy:['매수','buy'], hold:['관망','mix'], sell:['매도','sell'], na:['해당없음','mix']};
-let GSEL = 'all';
+let GSEL = 'ai';
 const pctTxt = (v, d=0) => v==null ? '-' : (v*100).toFixed(d) + '%';
 function guruCard(x, i, key){
   const ms = x.ms && x.ms!=='hold' ? badge(ST[x.ms][0], ST[x.ms][1]) : '';
@@ -359,10 +359,34 @@ function reviewBox(G){
   return `<h2>지난 선정 종목 점검 · ${esc(kst(G.prevDate))} 선정분</h2>
     <p class="note">${lk==='all'?'종합(가치 50%+추세 50%)':GURU[lk].n} 목록 ${R.length}종목 중 지금도 매수 ${nb} · 매도 전환 ${ns}. 기준: 60점 이상 매수, 40~60 관망, 40 미만이거나 필수 조건(흑자 지속·매출 성장 등)을 못 채우면 매도.</p>` + rows;
 }
+const host = u => { try { return new URL(u).hostname.replace(/^www\./,''); } catch(e) { return '링크'; } };
+function vAI(){
+  const A = D.ai;
+  if(!A || A.status === 'nokey' || (!A.top && A.status !== 'error')) return `<div class="philo"><b>AI 실적 전망 TOP10 — 아직 연결 전</b><br>
+    투자 대가 5명이 고른 종목 중에서, AI(Claude)가 웹 검색으로 회사 가이던스·애널리스트 예상치·최근 실적을 확인하고 SEC 선행 신호와 합쳐 <b>향후 1년 실적이 가장 좋아 보이는 10개</b>를 고릅니다.
+    <ul style="margin:6px 0 0;padding-left:18px"><li><a class="ext" href="https://platform.claude.com" target="_blank" rel="noopener">platform.claude.com</a>에서 가입 → 결제 수단 등록(사용한 만큼 결제) → <b>API Keys</b>에서 키 만들기(sk-ant-…)</li>
+    <li>GitHub stock 저장소 → Settings → Secrets and variables → Actions → New repository secret → Name <b>ANTHROPIC_API_KEY</b>, 값에 키 붙여 넣기</li>
+    <li>[지금 갱신]을 누르면 하루 1번 실행됩니다. 비용은 1회 약 1달러 미만(Claude Sonnet 5.5, 웹 검색 최대 20회)입니다.</li></ul></div>`;
+  const err = A.status === 'error' ? `<div class="err">최근 AI 실행 실패(${esc(A.error||'')}). ${A.top ? '아래는 직전 성공 결과입니다.' : ''}</div>` : '';
+  if(!A.top || !A.top.length) return err;
+  const cards = A.top.map((z,i) => {
+    const ld = z.ld || {}, px = z.px || {};
+    const sig = [ld.q_rev!=null?`최근 분기 매출 ${pctTxt(ld.q_rev)}`:'', ld.q_ni!=null?`순이익 ${pctTxt(ld.q_ni)}`:'', ld.rpo!=null?`수주잔고 ${pctTxt(ld.rpo)}`:'', ld.dr!=null?`선수금 ${pctTxt(ld.dr)}`:''].filter(Boolean).join(' · ');
+    return `<div class="card"><div class="row1"><span class="rank">${i+1}</span><span class="tk">${esc(z.tk)}</span>${yf(z.tk)}<span class="right score">${z.score!=null?Math.round(z.score):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
+      <div class="nm">${esc(z.n||'')} · ${esc(z.sec||'')} · 시총 ${capM(z.mc)}</div>
+      <div class="kv"><span>고른 투자자 <b>${esc((z.who||[]).join(' · '))}</b></span></div>
+      <div class="kv"><span>예상 EPS 성장 <b class="up">${esc(z.eps||'확인 못 함')}</b></span><span>예상 매출 성장 <b>${esc(z.rev||'-')}</b></span>${px.chg!=null?`<span>분석 기준 이후 주가 <b class="${px.chg>0?'up':'dn'}">${px.chg>0?'+':''}${(px.chg*100).toFixed(1)}%</b></span>`:''}</div>
+      <div class="why"><div><b>전망</b> ${esc(z.why)}</div><div><b>위험</b> ${esc(z.risk)}</div>${sig?`<div><b>SEC 신호</b> ${esc(sig)}</div>`:''}
+      ${(z.src||[]).length?`<div><b>근거</b> ${z.src.map(u => `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener">${esc(host(u))}</a>`).join(' · ')}</div>`:''}</div></div>`;
+  }).join('');
+  return err + `<div class="philo"><b>AI 실적 전망 TOP10</b> — 투자 대가 5명이 고른 ${(A.pool||[]).length}개 종목 중에서 AI가 웹 검색(${A.searches}회)으로 가이던스·애널리스트 예상치·최근 실적을 확인하고 SEC 선행 신호(수주잔고·선수금·분기 성장 등)와 투자자 점수를 합쳐 골랐습니다.${A.method?`<br><b>이번 기준:</b> ${esc(A.method)}`:''}</div>`
+    + cards + `<p class="note">${esc(kst(A.asOf))} 선정 · ${esc(A.model)} · 하루 1번 갱신. AI 판단은 틀릴 수 있으니 근거 링크를 직접 확인하세요. 투자 권유가 아닙니다.</p>`;
+}
 function vGuru(){
   const G = D.gurus;
   if(!G) return '<div class="empty">아직 계산 전입니다. [지금 갱신]을 누르면 처음 계산까지 5분쯤 걸립니다.</div>';
-  const chips = `<div class="tools"><button class="chip ${GSEL==='all'?'on':''}" data-g="all">종합(가치+추세)</button>${GK.map(k => `<button class="chip ${GSEL===k?'on':''}" data-g="${k}">${GURU[k].s}</button>`).join('')}</div>`;
+  const chips = `<div class="tools"><button class="chip ${GSEL==='ai'?'on':''}" data-g="ai">AI 실적 전망 TOP10</button><button class="chip ${GSEL==='all'?'on':''}" data-g="all">종합(가치+추세)</button>${GK.map(k => `<button class="chip ${GSEL===k?'on':''}" data-g="${k}">${GURU[k].s}</button>`).join('')}</div>`;
+  if(GSEL === 'ai') return chips + vAI();
   let head, list;
   if(GSEL === 'all'){
     head = `<div class="philo"><b>종합 TOP 10 = 가치 50% + 추세 50%</b> — 가치투자 4명(버핏·그레이엄·린치·그린블랫) 점수의 평균을 절반, 추세투자자 드러켄밀러 점수를 절반으로 더했습니다. <b>싸고 좋은 회사이면서 주가 흐름도 살아 있는</b> 종목이 위로 옵니다. 매출이 줄어 드러켄밀러가 평가하지 않는 종목은 빠집니다. 60점 이상 준 사람 수를 '동의'로 표시합니다.</div>`;

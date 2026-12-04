@@ -64,6 +64,14 @@ FLOW = {  # 기간 항목: 이름 → 후보 개념(앞쪽 우선), 단위
     "oi": (["OperatingIncomeLoss"], "USD"),
     "eps": (["EarningsPerShareDiluted"], "USD-per-shares"),
 }
+# 미래 실적 선행 신호(시점 값): 최근 분기말과 1·2년 전 같은 분기말을 따로 저장
+LEAD = {
+    "rpo": ["RevenueRemainingPerformanceObligation"],                       # 수주잔고(계약했지만 아직 매출 아님)
+    "dr": ["ContractWithCustomerLiability", "DeferredRevenue",
+           "ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"],  # 선수금·이연매출
+    "inv": ["InventoryNet"],                                                 # 재고
+    "ar": ["AccountsReceivableNetCurrent"],                                  # 매출채권
+}
 ANNUAL_ONLY = {"cfo": ["NetCashProvidedByUsedInOperatingActivities"], "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"]}
 
 
@@ -94,13 +102,14 @@ def load_fundamentals(keep_ciks):
     cik → {"A": {항목: {연도: 값}}, "Q": {항목: {"연도-분기": 값}}, 재무상태 항목: 값}"""
     fd = U.load_json(FUND_FILE, {})
     meta = fd.get("_meta", {})
-    data = fd.get("d", {}) if meta.get("v") == 3 else {}
+    data = fd.get("d", {}) if meta.get("v") == 4 else {}
     keep = set(keep_ciks)
     t0 = time.time()
     Y, LQ = last_quarter_end()
     tried = set(meta.get("tried", []))
     full = not data or meta.get("day", "") < (NOW - timedelta(days=7)).strftime("%Y-%m-%d") or \
-        len(keep - tried) > 20          # 새로 대상에 든 회사가 많으면 전체 다시
+        len(keep - tried) > 20 or \
+        (meta.get("Y"), meta.get("LQ")) != (Y, LQ)   # 새로 대상에 든 회사가 많거나, 분기가 바뀌면 전체 다시
 
     years = list(range(Y - 5, Y))                            # 연간: 최근 5개 연도
     qyears = list(range(Y - 3, Y + 1)) if full else [Y]       # 분기: 최근 4개 연도의 1~3분기 (빠른 확인은 올해만)
@@ -127,8 +136,13 @@ def load_fundamentals(keep_ciks):
     for key, concepts in INST.items():
         for p in reversed(periods):
             _put(data, keep, _fetch(concepts, p), [key]); n += 1
+    # 선행 신호: 최근 분기말(빠른 확인) + 1·2년 전 같은 분기말(전체 때)
+    lead_periods = [(Y, LQ)] + ([(Y - 1, LQ), (Y - 2, LQ)] if full else [])
+    for key, concepts in LEAD.items():
+        for (yy, qq) in lead_periods:
+            _put(data, keep, _fetch(concepts, f"CY{yy}Q{qq}I"), ["I", key, f"{yy}-{qq}"]); n += 1
     if full:
-        meta = {"day": NOW.strftime("%Y-%m-%d"), "v": 3, "tried": sorted(keep)}
+        meta = {"day": NOW.strftime("%Y-%m-%d"), "v": 4, "tried": sorted(keep)}
     meta.update({"checked": NOW.strftime("%Y-%m-%d %H:%M UTC"), "Y": Y, "LQ": LQ})
     U.save_json(FUND_FILE, {"_meta": meta, "d": data})
     U.log(f"대가: SEC 재무 {'전체' if full else '최근 분기'} 확인 {n}건, {len(data)}개 회사 ({time.time() - t0:.0f}초)")
@@ -159,6 +173,36 @@ def ttm_series(f, key, Y):
         lab = f"{y}년 {n}분기까지 4개 분기" if n < 4 else f"{y}년 연간"
         return cur, prev, y, n, lab
     return None, None, None, None, None
+
+
+def lead_signals(f, Y, LQ):
+    """AI에 넘길 미래 실적 선행 신호(SEC 숫자). 없으면 None."""
+    Q = f.get("Q") or {}
+    I = f.get("I") or {}
+
+    def yoy(d, a, b):
+        x, y = (d or {}).get(a), (d or {}).get(b)
+        return round(x / y - 1, 4) if (x is not None and y and y > 0) else None
+    n = next((k for k in (LQ, LQ - 1, LQ - 2) if k >= 1 and (Q.get("rev") or {}).get(f"{Y}-{k}") is not None), None)
+    out = {}
+    if n:
+        out["q"] = f"{Y}Q{n}"
+        out["q_rev"] = yoy(Q.get("rev"), f"{Y}-{n}", f"{Y-1}-{n}")
+        out["q_ni"] = yoy(Q.get("ni"), f"{Y}-{n}", f"{Y-1}-{n}")
+        out["q_oi"] = yoy(Q.get("oi"), f"{Y}-{n}", f"{Y-1}-{n}")
+        prev = [yoy(Q.get("rev"), f"{Y}-{k}", f"{Y-1}-{k}") for k in range(1, n)]
+        out["q_rev_prev"] = prev[-1] if prev else None
+    for key in ("rpo", "dr", "inv", "ar"):
+        out[key] = yoy(I.get(key), f"{Y}-{LQ}", f"{Y-1}-{LQ}")
+    oi_now, _, y1, n1, _ = ttm_series(f, "oi", Y)
+    rv_now, rv_prev, _, _, _ = ttm_series(f, "rev", Y)
+    if oi_now is not None and rv_now:
+        out["om"] = round(oi_now / rv_now, 4)
+    A = f.get("A") or {}
+    cfo = next((A.get("cfo", {}).get(str(y)) for y in (Y - 1, Y - 2) if A.get("cfo", {}).get(str(y)) is not None), None)
+    ni = next((A.get("ni", {}).get(str(y)) for y in (Y - 1, Y - 2) if A.get("ni", {}).get(str(y)) is not None), None)
+    out["cfo_ni"] = round(cfo / ni, 2) if (cfo is not None and ni and ni > 0) else None
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def annual_list(f, key, years):
@@ -533,7 +577,8 @@ def build(f13, sector_names, cache=None):
             cap_base = eq + ltd - cash             # 자료가 없으면 투하자본으로 대신
         m["roc"] = oi_last / cap_base if (oi_last is not None and cap_base > 0) else None
         m["peg"] = (m["pe"] / (m["eg3"] * 100)) if (m["pe"] and m["eg3"] and m["eg3"] > 0) else None
-        items.append({"h": h, "sec": r["sec"], "fin": fin, "m": m, "mc": mc, "ps": price_src, "fp": lab})
+        items.append({"h": h, "sec": r["sec"], "fin": fin, "m": m, "mc": mc, "ps": price_src, "fp": lab, "cik": r["cik"],
+                      "ld": lead_signals(f, Y, meta.get("LQ", 3))})
     if len(items) < 20:
         return None
     M = lambda k: [it["m"][k] for it in items]
@@ -621,7 +666,8 @@ def build(f13, sector_names, cache=None):
                 "m": {"roe": r(m["roe"]), "pe": r(m["pe"], 1), "pb": r(m["pb"], 2), "peg": r(m["peg"], 2),
                       "eg3": r(m["eg3"]), "rg1": r(m["rg1"]), "mom": r(m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"])},
                 "ms": h.get("st"), "tv": h.get("tv", 0),
-                "px": {"b": r(m["p13"], 2), "now": r(m["now"], 2), "chg": r(m["chg"], 4)}, "tr": m["trend"]}
+                "px": {"b": r(m["p13"], 2), "now": r(m["now"], 2), "chg": r(m["chg"], 4)}, "tr": m["trend"],
+                "ld": it.get("ld") or {}}
 
     ranked = sorted([it for it in items if it["total"] is not None], key=lambda it: -it["total"])
     for r_, it in enumerate(ranked):

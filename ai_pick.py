@@ -1,0 +1,179 @@
+# -*- coding: utf-8 -*-
+"""
+AI 실적 전망 TOP 10
+  투자 대가 5인이 뽑은 종목(규칙 점수) + SEC 선행 신호를 Claude에게 넘기고,
+  Claude가 웹 검색으로 회사 가이던스·애널리스트 예상치·최근 실적 발표를 확인해
+  '향후 1년 실적이 가장 좋을 것으로 보이는 10개'를 고릅니다.
+
+  · 깃허브 비밀값 ANTHROPIC_API_KEY 가 있어야 동작 (없으면 건너뜀)
+  · 비용을 아끼려고 하루 1번(한국 날짜 기준)만 실행, 후보가 크게 바뀌면 다시 실행
+  · 모델: 비밀값/변수 AI_MODEL (기본 claude-sonnet-5-5)
+"""
+import json
+import os
+import re
+import time
+from datetime import timedelta
+
+import update as U
+
+AI_FILE = os.path.join(U.ROOT, "ai_pick.json")
+API = "https://api.anthropic.com/v1/messages"
+MODEL_DEFAULT = "claude-sonnet-5-5"
+SEARCH_TOOLS = ["web_search_20260318", "web_search_20250305"]
+GNAME = {"b": "버핏", "d": "드러켄밀러", "l": "린치", "g": "그레이엄", "gr": "그린블랫"}
+
+
+def kst_today():
+    return (U.NOW + timedelta(hours=9)).strftime("%Y-%m-%d")
+
+
+def candidates(g):
+    """투자자별 TOP10 + 종합 TOP10을 합친 후보(중복 제거)와, 각 종목을 고른 투자자 목록."""
+    pool, who = {}, {}
+    for x in g.get("top", []):
+        pool[x["tk"]] = x
+        who.setdefault(x["tk"], []).append("종합")
+    for k, lst in g.get("by", {}).items():
+        for x in lst:
+            pool.setdefault(x["tk"], x)
+            who.setdefault(x["tk"], []).append(GNAME[k])
+    return pool, who
+
+
+def pct(v):
+    return "-" if v is None else f"{v * 100:+.0f}%"
+
+
+def table(pool, who):
+    lines = ["티커 | 회사 | 섹터 | 시총($B) | 고른 투자자 | 점수(버핏/드러켄/린치/그레이엄/그린블랫) | PER | ROE | 최근분기 매출·순이익 전년비 | 수주잔고·선수금 전년비 | 재고·매출채권 전년비 | 영업이익률 | 현금/이익 | 1년 주가"]
+    for tk, x in pool.items():
+        S, m, ld = x.get("S", {}), x.get("m", {}), x.get("ld", {})
+        sc = "/".join(str(round(S[k])) if k in S else "-" for k in ("b", "d", "l", "g", "gr"))
+        lines.append(" | ".join([
+            tk, (x.get("n") or "")[:28], x.get("sec", ""), f"{(x.get('mc') or 0) / 1e3:.0f}", ",".join(who.get(tk, [])), sc,
+            str(m.get("pe") or "-"), pct(m.get("roe")),
+            f"{ld.get('q', '')} {pct(ld.get('q_rev'))}·{pct(ld.get('q_ni'))}",
+            f"{pct(ld.get('rpo'))}·{pct(ld.get('dr'))}", f"{pct(ld.get('inv'))}·{pct(ld.get('ar'))}",
+            pct(ld.get("om")), str(ld.get("cfo_ni") or "-"), pct(m.get("mom")),
+        ]))
+    return "\n".join(lines)
+
+
+PROMPT = """당신은 미국 주식 애널리스트입니다. 아래 후보는 워런 버핏·스탠리 드러켄밀러·피터 린치·벤저민 그레이엄·조엘 그린블랫의 투자 원칙을 숫자 규칙으로 바꿔 고른 종목들이고, 표에는 그 점수와 SEC 공시에서 뽑은 실적 선행 신호가 있습니다.
+
+할 일: 이 후보 중에서 **향후 12개월 동안 이익(EPS) 성장이 가장 좋을 것으로 예상되는 10개**를 고르세요.
+- 웹 검색으로 각 유력 후보의 최근 실적 발표, 회사 가이던스, 애널리스트 컨센서스(향후 12개월·다음 회계연도 EPS·매출 예상), 큰 위험 요인을 확인하세요. 검색은 꼭 필요한 곳에 쓰세요(최대 {max_uses}회).
+- 판단 기준: ① 컨센서스·가이던스상 향후 이익 성장률 ② 예상치가 최근 상향되는지 ③ 표의 SEC 선행 신호(수주잔고·선수금 증가, 최근 분기 성장 가속, 재고·매출채권이 매출보다 덜 늘어남, 이익률 개선, 현금이 이익만큼 들어옴) ④ 투자자 점수(여러 명이 고를수록, 점수가 높을수록 가산).
+- 일회성 이익(자산 매각·평가이익 등)으로 부풀려진 성장은 낮게 보세요.
+- 반드시 표에 있는 티커만 고르세요. 확인되지 않은 숫자를 지어내지 마세요. 찾지 못했으면 null로 두세요.
+
+오늘(한국 날짜): {today}
+
+후보 표:
+{table}
+
+답은 아래 형식의 JSON 하나만, <json>과 </json> 사이에 쓰세요. 설명 문장은 한국어로 짧게.
+<json>
+{{"top": [{{"tk": "티커", "rank": 1, "score": 0-100, "eps_growth": "예: +18% (FY2027 컨센서스)" 또는 null, "rev_growth": "예: +9%" 또는 null, "why": "왜 1년 실적이 좋을지 1~2문장", "risk": "주요 위험 1문장", "sources": ["근거 URL", "..."]}}],
+ "method": "이번 선정에서 무엇을 중시했는지 1~2문장"}}
+</json>"""
+
+
+def call_claude(key, model, prompt, max_uses):
+    headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    last_err = ""
+    for tool in SEARCH_TOOLS:
+        messages = [{"role": "user", "content": prompt}]
+        body = {"model": model, "max_tokens": 8000, "messages": messages,
+                "tools": [{"type": tool, "name": "web_search", "max_uses": max_uses}]}
+        searches, blocks = 0, []
+        for _ in range(6):                       # pause_turn 이면 이어서 요청
+            try:
+                r = U.WEB.post(API, headers=headers, json=body, timeout=300)
+            except Exception as e:
+                last_err = f"연결 오류 {e.__class__.__name__}"
+                break
+            if r.status_code == 400 and "tool" in r.text.lower() and tool != SEARCH_TOOLS[-1]:
+                last_err = "검색 도구 버전 미지원"
+                break                            # 다음(옛) 도구 버전으로
+            if r.status_code != 200:
+                return None, f"API 오류 {r.status_code}: {r.text[:200]}", 0
+            js = r.json()
+            content = js.get("content", [])
+            blocks.extend(content)
+            searches += sum(1 for b in content if b.get("type") == "server_tool_use")
+            if js.get("stop_reason") == "pause_turn":
+                messages = messages + [{"role": "assistant", "content": content}]
+                body["messages"] = messages
+                continue
+            text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+            return text, None, searches
+        else:
+            return None, "응답이 끝나지 않음", searches
+    return None, last_err or "알 수 없는 오류", 0
+
+
+def parse(text, pool):
+    m = re.search(r"<json>(.*?)</json>", text or "", re.S)
+    raw = m.group(1) if m else (text or "")
+    a, b = raw.find("{"), raw.rfind("}")
+    js = json.loads(raw[a:b + 1])
+    out, seen = [], set()
+    for x in js.get("top", []):
+        tk = str(x.get("tk", "")).upper().strip()
+        if tk not in pool or tk in seen:
+            continue                              # 후보에 없는 티커는 버림(지어낸 종목 방지)
+        seen.add(tk)
+        src = [u for u in (x.get("sources") or []) if isinstance(u, str) and u.startswith("http")][:4]
+        try:
+            score = max(0, min(100, float(x.get("score"))))
+        except (TypeError, ValueError):
+            score = None
+        out.append({"tk": tk, "score": score, "eps": x.get("eps_growth"), "rev": x.get("rev_growth"),
+                    "why": str(x.get("why") or "")[:300], "risk": str(x.get("risk") or "")[:200], "src": src})
+    out.sort(key=lambda z: -(z["score"] or 0))
+    return out[:10], str(js.get("method") or "")[:300]
+
+
+def run(g, force=False):
+    """g = 투자 대가 결과. 결과(dict) 또는 이전 결과를 돌려줌."""
+    prev = U.load_json(AI_FILE, {})
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not g:
+        return prev or None
+    pool, who = candidates(g)
+    if not key:
+        return prev or {"status": "nokey"}
+    same_day = prev.get("day") == kst_today()
+    overlap = len(set(prev.get("pool", [])) & set(pool)) / max(1, len(pool))
+    if same_day and overlap >= 0.7 and prev.get("top") and not force:
+        return prev                              # 오늘 이미 했고 후보도 거의 같음 → 비용 아끼기
+    model = os.environ.get("AI_MODEL", "").strip() or MODEL_DEFAULT
+    max_uses = int(os.environ.get("AI_MAX_SEARCH", "20"))
+    prompt = PROMPT.format(max_uses=max_uses, today=kst_today(), table=table(pool, who))
+    t0 = time.time()
+    text, err, searches = call_claude(key, model, prompt, max_uses)
+    if err:
+        U.log(f"AI 실적 전망 실패: {err}")
+        res = dict(prev) if prev.get("top") else {}
+        res.update({"status": "error", "error": err, "tried": U.NOW.strftime("%Y-%m-%d %H:%M UTC")})
+        U.save_json(AI_FILE, res, compact=False)
+        return res
+    try:
+        top, method = parse(text, pool)
+    except Exception as e:
+        U.log(f"AI 답을 읽지 못함: {e}")
+        res = dict(prev) if prev.get("top") else {}
+        res.update({"status": "error", "error": "AI 답 형식 오류", "tried": U.NOW.strftime("%Y-%m-%d %H:%M UTC")})
+        U.save_json(AI_FILE, res, compact=False)
+        return res
+    for z in top:
+        x = pool[z["tk"]]
+        z.update({"n": x.get("n"), "sec": x.get("sec"), "mc": x.get("mc"), "who": who.get(z["tk"], []),
+                  "S": x.get("S", {}), "ld": x.get("ld", {}), "px": x.get("px", {})})
+    res = {"status": "ok", "day": kst_today(), "asOf": U.NOW.strftime("%Y-%m-%d %H:%M UTC"), "model": model,
+           "searches": searches, "seconds": round(time.time() - t0), "pool": sorted(pool), "top": top, "method": method}
+    U.save_json(AI_FILE, res, compact=False)
+    U.log(f"AI 실적 전망: {model}, 검색 {searches}회, {len(top)}개 선정 ({res['seconds']}초)")
+    return res

@@ -917,6 +917,18 @@ def main():
         traceback.print_exc()
         status["errors"].append(f"대가 분석: {e}")
 
+    ai_data = old.get("ai")
+    try:
+        import ai_pick
+        ai_pick.U = sys.modules[__name__]
+        signal.alarm(480)                   # AI 단계는 최대 8분
+        ai_data = ai_pick.run(gurus_data, force="--ai" in sys.argv)
+        signal.alarm(0)
+    except Exception as e:
+        signal.alarm(0)
+        traceback.print_exc()
+        status["errors"].append(f"AI 실적 전망: {e}")
+
     data = {
         "schema": SCHEMA,
         "updated": NOW.strftime("%Y-%m-%d %H:%M UTC"),
@@ -928,6 +940,7 @@ def main():
         "extra": extra,
         "sectors": sectors,
         "gurus": gurus_data,
+        "ai": ai_data,
         "sectorNames": SECTORS,
         "agg": aggregate(f13, g_events, news, cmap),
     }
