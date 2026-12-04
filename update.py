@@ -471,6 +471,8 @@ def build_13g(cache):
 def build_form4(cache):
     """Form 4: 회사 지분 10% 이상 주주가 사고팔면 2영업일 안에 내는 신고(버크셔의 옥시덴탈·시리우스XM 등).
     장내 매수(P)·매도(S)만 셉니다. 최근 2달치."""
+    if cache.get("f4v") != 2:              # 읽는 방식이 바뀌면 다시 읽음
+        cache["f4"], cache["f4v"] = {}, 2
     seen = cache.setdefault("f4", {})
     cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
     new = 0
@@ -498,6 +500,7 @@ def build_form4(cache):
                     buy = sell = 0.0
                     bv = sv = 0.0
                     after = None
+                    afters = set()
                     for t in root.iter("nonDerivativeTransaction"):
                         code = (t.findtext("transactionCoding/transactionCode") or "").strip()
                         try:
@@ -507,8 +510,11 @@ def build_form4(cache):
                             continue
                         try:
                             after = float(t.findtext("postTransactionAmounts/sharesOwnedFollowingTransaction/value"))
+                            afters.add(((t.findtext("ownershipNature/natureOfOwnership/value") or "").strip(), after))
                         except (TypeError, ValueError):
                             pass
+                    if len({k for k, _ in afters}) > 1:
+                        after = None        # 자회사 여러 계좌로 나눠 보유하면 한 계좌 숫자만 나오므로 표시 안 함
                         if code == "P":
                             buy += sh; bv += sh * px
                         elif code == "S":
@@ -857,6 +863,42 @@ def enrich(f13, cmap):
         log(f"섹터: 업종코드 {done_n}개 조회 ({time.time() - t0:.0f}초, 남은 {max(0, len(need) - done_n)}개)")
     save_json(SECTOR_FILE, smap)
 
+    # 주식 종류가 여러 개인 회사(레나 A·B 등)는 발행주식수가 종류별로만 공시돼 위 자료에 없음
+    # → 희석 가중평균 주식수(EPS 계산용, 전체 합계)로 대신합니다. 1주일에 한 번만 다시 확인.
+    so_cc = smap.setdefault("so_cc", {})
+    week_ago = (NOW - timedelta(days=7)).strftime("%Y-%m-%d")
+    t1, n_cc = time.time(), 0
+    for h in order:
+        cik = h.get("_cik")
+        if not cik or shares_out.get(cik):
+            continue
+        ent = so_cc.get(cik)
+        if not ent or ent[0] < week_ago:
+            if time.time() - t1 > 60:
+                break
+            val = None
+            for concept in ("WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"):
+                r = sec_get(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{int(cik):010d}/us-gaap/{concept}.json",
+                            tries=2, timeout=30)
+                if r is None:
+                    continue
+                try:
+                    arr = [u for u in r.json().get("units", {}).get("shares", []) if u.get("val")]
+                    if arr:
+                        last = max(u["end"] for u in arr)
+                        if last >= (NOW - timedelta(days=400)).strftime("%Y-%m-%d"):
+                            val = max(u["val"] for u in arr if u["end"] == last)
+                except Exception:
+                    pass
+                if val:
+                    break
+            ent = so_cc[cik] = [today, val]
+            n_cc += 1
+        if ent[1]:
+            shares_out[cik] = ent[1]
+    if n_cc:
+        log(f"시총: 여러 종류 주식 회사 {n_cc}곳 주식수 보충")
+
     sw = {k: [0.0, 0] for k in SECTORS}
     for h in items:
         cik = h.pop("_cik", None)
@@ -1060,6 +1102,19 @@ def main():
         for h in f13["holdings"] + f13["exits"]:
             h.setdefault("sx", 12)
             h.setdefault("mc", None)
+
+    # 직전 신고가 없어 '보고'로만 남은 13G 정정은 직전 13F 주식수와 비교해 매수/매도 판단
+    by_c = {h["c"]: h for h in f13["holdings"] + f13["exits"]}
+    for e in g_events:
+        h = by_c.get(e.get("c"))
+        if e["act"] != "info" or not h or not e.get("sh") or not h.get("ps"):
+            continue
+        k = e.get("by")
+        base = (h.get("by") or {}).get(k, {}).get("ps") or h["ps"]
+        if e["sh"] < base * 0.995:
+            e["act"], e["t"] = "sell", f"지분 축소 (직전 13F {base:,.0f}주 → {e['sh']:,.0f}주)"
+        elif e["sh"] > base * 1.005:
+            e["act"], e["t"] = "buy", f"지분 확대 (직전 13F {base:,.0f}주 → {e['sh']:,.0f}주)"
 
     # 13F 이후 새로 5% 이상 신고된 종목은 보유 목록에 추가(매수 반영)
     held = {h["c"] for h in f13["holdings"]}
