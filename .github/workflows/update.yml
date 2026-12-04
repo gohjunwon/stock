@@ -2,7 +2,7 @@ name: 모건스탠리 자료 갱신
 
 on:
   schedule:
-    - cron: '*/30 * * * *'     # 30분마다 SEC 공시·뉴스 확인 (GitHub 사정으로 몇 분 밀릴 수 있음)
+    - cron: '7,37 * * * *'     # 30분마다(매시 7분·37분) SEC 공시·뉴스 확인 — 붐비는 정각·30분을 피함
   workflow_dispatch:
     inputs:
       force:
