@@ -1,8 +1,8 @@
 {
- "lastChecked": "2026-12-04 10:50 UTC",
+ "lastChecked": "2026-12-04 13:09 UTC",
  "ok": true,
  "errors": [],
- "seconds": 34,
+ "seconds": 76,
  "counts": {
   "holdings": 7708,
   "exits": 772,
@@ -11,13 +11,20 @@
   "tickers": 17874
  },
  "log": [
-  "[10:51:08] 13F: 새 분기 공시 없음 → 기존 계산 재사용",
-  "[10:51:10] SC 13G: 목록 100건",
-  "[10:51:10] SC 13D: 목록 100건",
-  "[10:51:11] SCHEDULE 13G: 목록 200건",
-  "[10:51:11] SCHEDULE 13D: 목록 3건",
-  "[10:51:11] 13G/13D: 새로 읽은 공시 0건, 보관 118건",
-  "[10:51:25] 뉴스: 새 기사 1건, 최근 2달 보관 26건",
-  "[10:51:25] 섹터 비중: 정보기술 26.4%, ETF·펀드 25.4%, 금융 8.6%, 산업재 7.4%, 경기소비재 6.9%, 헬스케어 6.6%"
+  "[13:09:57] 13F: 새 분기 공시 없음 → 기존 계산 재사용",
+  "[13:09:58] SC 13G: 목록 100건",
+  "[13:10:42] SC 13D: 목록 100건",
+  "[13:10:43] SCHEDULE 13G: 목록 200건",
+  "[13:10:43] SCHEDULE 13D: 목록 3건",
+  "[13:10:43] 13G/13D: 새로 읽은 공시 0건, 보관 118건",
+  "[13:10:57] 뉴스: 새 기사 0건, 최근 2달 보관 26건",
+  "[13:10:57] 섹터 비중: 정보기술 26.4%, ETF·펀드 25.4%, 금융 8.6%, 산업재 7.4%, 경기소비재 6.9%, 헬스케어 6.6%",
+  "[13:10:58] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2022.json",
+  "[13:10:59] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2023.json",
+  "[13:10:59] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2024.json",
+  "[13:11:00] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2025.json",
+  "[13:11:11] 대가: SEC 재무 953개 회사 (14초)",
+  "[13:11:13] 대가: Stooq 응답 없음 → 13F 주가로 대신",
+  "[13:11:13] 대가: 주가 새로 0개, 보유 0/1035개 (2초)"
  ]
 }
