@@ -15,7 +15,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['update.py', 'gurus.py', 'ai_pick.py', '.github/workflows/update.yml']
+    paths: ['update.py', 'gurus.py', 'ai_pick.py', 'ai_pick.json', '.github/workflows/update.yml']
 
 permissions:
   contents: write

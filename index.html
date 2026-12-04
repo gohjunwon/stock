@@ -379,8 +379,8 @@ function vAI(){
       <div class="why"><div><b>전망</b> ${esc(z.why)}</div><div><b>위험</b> ${esc(z.risk)}</div>${sig?`<div><b>SEC 신호</b> ${esc(sig)}</div>`:''}
       ${(z.src||[]).length?`<div><b>근거</b> ${z.src.map(u => `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener">${esc(host(u))}</a>`).join(' · ')}</div>`:''}</div></div>`;
   }).join('');
-  return err + `<div class="philo"><b>AI 실적 전망 TOP10</b> — 투자 대가 5명이 고른 ${(A.pool||[]).length}개 종목 중에서 AI가 웹 검색(${A.searches}회)으로 가이던스·애널리스트 예상치·최근 실적을 확인하고 SEC 선행 신호(수주잔고·선수금·분기 성장 등)와 투자자 점수를 합쳐 골랐습니다.${A.method?`<br><b>이번 기준:</b> ${esc(A.method)}`:''}</div>`
-    + cards + `<p class="note">${esc(kst(A.asOf))} 선정 · ${esc(A.model)} · 하루 1번 갱신. AI 판단은 틀릴 수 있으니 근거 링크를 직접 확인하세요. 투자 권유가 아닙니다.</p>`;
+  return err + `<div class="philo"><b>AI 실적 전망 TOP10</b> — 투자 대가 5명이 고른 ${(A.pool||[]).length}개 종목 중에서 AI가 웹 검색${A.searches?`(${A.searches}회)`:''}으로 가이던스·애널리스트 예상치·최근 실적을 확인하고 SEC 선행 신호(수주잔고·선수금·분기 성장 등)와 투자자 점수를 합쳐 골랐습니다.${A.method?`<br><b>이번 기준:</b> ${esc(A.method)}`:''}</div>`
+    + cards + `<p class="note">${esc(kst(A.asOf))} 선정 · ${esc(A.model)} · 매일 아침 자동 갱신. AI 판단은 틀릴 수 있으니 근거 링크를 직접 확인하세요. 투자 권유가 아닙니다.</p>`;
 }
 function vGuru(){
   const G = D.gurus;

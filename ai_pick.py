@@ -67,6 +67,8 @@ PROMPT = """당신은 미국 주식 애널리스트입니다. 아래 후보는 �
 - 판단 기준: ① 컨센서스·가이던스상 향후 이익 성장률 ② 예상치가 최근 상향되는지 ③ 표의 SEC 선행 신호(수주잔고·선수금 증가, 최근 분기 성장 가속, 재고·매출채권이 매출보다 덜 늘어남, 이익률 개선, 현금이 이익만큼 들어옴) ④ 투자자 점수(여러 명이 고를수록, 점수가 높을수록 가산).
 - 일회성 이익(자산 매각·평가이익 등)으로 부풀려진 성장은 낮게 보세요.
 - 반드시 표에 있는 티커만 고르세요. 확인되지 않은 숫자를 지어내지 마세요. 찾지 못했으면 null로 두세요.
+- 근거 URL은 검색 결과에 실제로 나온 주소를 글자 그대로 복사하세요. 주소를 추측하거나 고쳐 만들지 마세요.
+- 지금 이익이 크더라도 일시적 요인(전쟁·공급 차질 등으로 생긴 고점)이면 향후 1년 성장은 낮게 보세요.
 
 오늘(한국 날짜): {today}
 
@@ -177,3 +179,40 @@ def run(g, force=False):
     U.save_json(AI_FILE, res, compact=False)
     U.log(f"AI 실적 전망: {model}, 검색 {searches}회, {len(top)}개 선정 ({res['seconds']}초)")
     return res
+
+
+# ---------------------------------------------------------------- 예약된 Claude(구독)가 쓰는 명령
+#   python ai_pick.py prompt        → 오늘 후보 표가 들어간 지시문 출력
+#   python ai_pick.py save 답.txt    → Claude 답(<json>…</json>)을 검사해 ai_pick.json 저장
+def _load_gurus():
+    d = U.load_json(U.DATA_FILE, {})
+    return d.get("gurus") or {}
+
+
+def save_external(text, model="Claude (구독)", searches=None):
+    g = _load_gurus()
+    pool, who = candidates(g)
+    top, method = parse(text, pool)
+    if len(top) < 5:
+        raise SystemExit(f"후보 안의 유효한 종목이 {len(top)}개뿐이라 저장하지 않음")
+    for z in top:
+        x = pool[z["tk"]]
+        z.update({"n": x.get("n"), "sec": x.get("sec"), "mc": x.get("mc"), "who": who.get(z["tk"], []),
+                  "S": x.get("S", {}), "ld": x.get("ld", {}), "px": x.get("px", {})})
+    res = {"status": "ok", "day": kst_today(), "asOf": U.NOW.strftime("%Y-%m-%d %H:%M UTC"), "model": model,
+           "searches": searches, "pool": sorted(pool), "top": top, "method": method, "via": "subscription"}
+    U.save_json(AI_FILE, res, compact=False)
+    print(f"저장 완료: {len(top)}개 → {', '.join(z['tk'] for z in top)}")
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) >= 2 and sys.argv[1] == "prompt":
+        g = _load_gurus()
+        pool, who = candidates(g)
+        print(PROMPT.format(max_uses=20, today=kst_today(), table=table(pool, who)))
+    elif len(sys.argv) >= 3 and sys.argv[1] == "save":
+        n = int(sys.argv[3]) if len(sys.argv) >= 4 else None
+        save_external(open(sys.argv[2], encoding="utf-8").read(), searches=n)
+    else:
+        print("사용법: python ai_pick.py prompt | python ai_pick.py save 답.txt [검색횟수]")
