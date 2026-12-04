@@ -40,7 +40,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          for f in data.json status.json cache.json cusip_map.json sector_map.json fundamentals.json prices13f.json prices_daily.json; do
+          for f in data.json status.json cache.json cusip_map.json sector_map.json fundamentals.json prices13f.json prices_daily.json prices_monthly.json; do
             [ -f "$f" ] && git add "$f"
           done
           git diff --staged --quiet && exit 0

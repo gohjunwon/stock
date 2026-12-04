@@ -373,10 +373,10 @@ function vGuru(){
     list = (G.by[GSEL] || []).map((x,i) => guruCard(x, i, GSEL)).join('');
   }
   const pxNote = G.priceDate
-    ? `<p class="note">주가: 분석 기준 ${fmtD(G.baseDate)}(13F 분기말) → 현재 ${fmtD(G.priceDate)} 종가. PER·시가총액 등도 현재 주가로 계산했습니다.</p>`
+    ? `<p class="note">주가: 분석 기준 ${fmtD(G.baseDate)}(13F 분기말) → 현재 ${fmtD(G.priceDate)} 종가. PER·시가총액도 현재 주가로 계산했습니다. 추세(드러켄밀러): ${G.dailyTrend ? G.dailyTrend.toLocaleString() + '개 종목 최근 종가까지 반영' : '월별 종가 이력을 받는 중(새로고침 몇 번 뒤 완료) — 그동안은 13F 분기말 기준'}.</p>`
     : `<div class="philo"><b>현재 주가 미연결</b> — 지금은 13F 분기말(${fmtD(G.baseDate)}) 가격만 있어 '그 뒤 얼마나 변했는지'를 보여 줄 수 없습니다. [안내] 탭의 '현재 주가 연결'을 한 번 해 주세요(무료).</div>`;
   return chips + head + pxNote + `<h2>지금 TOP 10</h2>` + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>') + reviewBox(G)
-    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 분기 자료(최근 4개 분기 합계, 최신 분기 확인 ${esc(kst(G.fundChecked))}) · 주가 추세는 ${G.dailyPrice ? G.dailyPrice.toLocaleString() + '개 최근 일봉, 나머지 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
+    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 분기 자료(최근 4개 분기 합계, 최신 분기 확인 ${esc(kst(G.fundChecked))}) · 주가 추세는 ${G.dailyTrend ? G.dailyTrend.toLocaleString() + '개 종목이 최근 종가까지(월별 종가 이력), 나머지는 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
       규칙으로 흉내 낸 것이지 실제 그 투자자가 고른 종목이 아닙니다. 투자 판단은 본인 책임입니다.</p>`;
 }
 

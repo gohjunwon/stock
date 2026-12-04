@@ -174,6 +174,118 @@ def tkey(t):
     return U.re.sub(r"[^A-Z0-9]", "", (t or "").upper())
 
 
+_poly_last = [0.0]
+
+
+def poly_grouped(ds, key):
+    """해당 날짜의 미국 전 종목 종가. 성공: dict(빈 dict면 휴장일), 실패: None. 무료 키 분당 5회를 지키려고 12.5초 간격."""
+    for host in ("api.polygon.io", "api.massive.com"):
+        for attempt in range(2):
+            wait = 12.5 - (time.time() - _poly_last[0])
+            if wait > 0 and _poly_last[0]:
+                time.sleep(wait)
+            _poly_last[0] = time.time()
+            try:
+                r = U.WEB.get(f"https://{host}/v2/aggs/grouped/locale/us/market/stocks/{ds}",
+                              params={"adjusted": "true", "apiKey": key}, timeout=60)
+            except Exception as e:
+                U.log(f"주가 요청 오류({host}): {e.__class__.__name__}")
+                break
+            if r.status_code == 429:
+                continue
+            if r.status_code in (401, 403):
+                return "auth"
+            if r.status_code != 200:
+                break
+            rows = (r.json() or {}).get("results") or []
+            return {tkey(x.get("T")): x.get("c") for x in rows if x.get("T") and x.get("c")}
+    return None
+
+
+HIST_FILE = U.os.path.join(U.ROOT, "prices_monthly.json")
+
+
+def month_targets(price_date):
+    """최근 종가일 이전 12개 달의 마지막 평일(월말 종가). 달이 바뀔 때만 목록이 바뀌어 새 요청은 한 달에 1건."""
+    from datetime import date
+    y, m, _ = (int(x) for x in price_date.split("-"))
+    out = []
+    for k in range(1, 13):
+        mm, yy = m - k + 1, y          # k=1 → 지난달 말일 = 이번 달 1일 하루 전
+        while mm <= 0:
+            mm += 12
+            yy -= 1
+        t = date(yy, mm, 1) - timedelta(days=1)
+        while t.weekday() >= 5:
+            t -= timedelta(days=1)
+        out.append((k, t))
+    return out
+
+
+def load_monthly_history(price_date, keep_keys, budget=4):
+    """1~12개월 전 종가를 날짜별로 저장(한 번 받은 날짜는 다시 받지 않음). 한 번 실행에 최대 budget번 요청."""
+    key = U.os.environ.get("POLYGON_KEY", "").strip()
+    hist = U.load_json(HIST_FILE, {})
+    days, alias = hist.setdefault("days", {}), hist.setdefault("alias", {})
+    if not key or not price_date:
+        return hist
+    calls = 0
+    for k, t in month_targets(price_date):
+        tag = t.strftime("%Y-%m-%d")
+        if tag in alias and alias[tag] in days:
+            continue
+        cur = t
+        while calls < budget:
+            ds = cur.strftime("%Y-%m-%d")
+            if ds in days:
+                alias[tag] = ds
+                break
+            res = poly_grouped(ds, key)
+            calls += 1
+            if res == "auth" or res is None:
+                calls = budget
+                break
+            if res:
+                days[ds] = {k_: v for k_, v in res.items() if k_ in keep_keys}
+                alias[tag] = ds
+                break
+            cur -= timedelta(days=1)                 # 휴장일 → 하루 앞
+            while cur.weekday() >= 5:
+                cur -= timedelta(days=1)
+        if calls >= budget:
+            break
+    want = {t.strftime("%Y-%m-%d") for _, t in month_targets(price_date)}
+    for tag in [t for t in alias if t not in want]:
+        del alias[tag]                              # 12개월보다 오래된 달은 정리
+    used = set(alias.values())
+    for ds in [d for d in days if d not in used]:
+        del days[ds]
+    U.save_json(HIST_FILE, hist)
+    got = sum(1 for k, t in month_targets(price_date) if alias.get(t.strftime("%Y-%m-%d")) in days)
+    U.log(f"월말 종가 이력: 12개월 중 {got}개월 확보 (이번 요청 {calls}건)")
+    return hist
+
+
+def daily_momentum(tk, now_px, price_date, hist):
+    """최근 종가 기준 수익률: 3·6·12개 달 전 월말 대비, '약 200일 평균가 위'는 최근 10개 월말 종가 평균과 비교."""
+    days, alias = hist.get("days", {}), hist.get("alias", {})
+    k_ = tkey(tk)
+    px = {}
+    for k, t in month_targets(price_date):
+        ds = alias.get(t.strftime("%Y-%m-%d"))
+        v = (days.get(ds) or {}).get(k_) if ds else None
+        if v:
+            px[k] = v
+    out = {}
+    for name, k in (("r3", 3), ("r6", 6), ("r12", 12)):
+        if px.get(k):
+            out[name] = round(now_px / px[k] - 1, 4)
+    ten = [px[k] for k in range(1, 11) if px.get(k)]
+    if len(ten) >= 8:
+        out["above"] = now_px > (sum(ten) + now_px) / (len(ten) + 1)
+    return out
+
+
 def load_daily_prices():
     """POLYGON_KEY(깃허브 비밀값)가 있으면 가장 최근 거래일의 미국 전 종목 종가를 받습니다. 없으면 빈 값."""
     cached = U.load_json(DAILY_FILE, {})
@@ -191,31 +303,15 @@ def load_daily_prices():
         if ds <= have or tries >= 3:
             break
         tries += 1
-        js = None
-        for host in ("api.polygon.io", "api.massive.com"):
-            try:
-                r = U.WEB.get(f"https://{host}/v2/aggs/grouped/locale/us/market/stocks/{ds}",
-                              params={"adjusted": "true", "apiKey": key}, timeout=60)
-                if r.status_code == 429:
-                    time.sleep(13)
-                    r = U.WEB.get(f"https://{host}/v2/aggs/grouped/locale/us/market/stocks/{ds}",
-                                  params={"adjusted": "true", "apiKey": key}, timeout=60)
-                if r.status_code in (401, 403):
-                    U.log(f"현재 주가: 키가 맞지 않거나 권한 없음 ({r.status_code})")
-                    return cached if cached.get("px") else {}
-                if r.status_code == 200:
-                    js = r.json()
-                    break
-            except Exception as e:
-                U.log(f"현재 주가 오류({host}): {e.__class__.__name__}")
-        rows = (js or {}).get("results") or []
-        if rows:
-            px = {tkey(x.get("T")): x.get("c") for x in rows if x.get("T") and x.get("c")}
-            cached = {"date": ds, "px": px, "got": NOW.strftime("%Y-%m-%d %H:%M UTC")}
+        res = poly_grouped(ds, key)
+        if res == "auth":
+            U.log("현재 주가: 키가 맞지 않거나 권한 없음")
+            return cached if cached.get("px") else {}
+        if res:
+            cached = {"date": ds, "px": res, "got": NOW.strftime("%Y-%m-%d %H:%M UTC")}
             U.save_json(DAILY_FILE, cached)
-            U.log(f"현재 주가: {ds} 종가 {len(px)}개 종목")
+            U.log(f"현재 주가: {ds} 종가 {len(res)}개 종목")
             break
-        time.sleep(12.5)                       # 무료 키는 분당 5회
     return cached if cached.get("px") else {}
 
 
@@ -337,6 +433,12 @@ def build(f13, sector_names, cache=None):
         U.log(f"현재 주가 실패: {e}")
         daily = {}
     dpx, ddate = daily.get("px", {}), daily.get("date")
+    mhist = {}
+    if dpx:
+        try:
+            mhist = load_monthly_history(ddate, {tkey(r["h"]["tk"]) for r in rows})
+        except Exception as e:
+            U.log(f"월말 종가 이력 실패: {e}")
     try:
         qhist, qperiods = load_13f_prices(f13)
     except Exception as e:
@@ -416,8 +518,13 @@ def build(f13, sector_names, cache=None):
         }
         m["p13"], m["now"] = p13, now_px if price_src == "daily" else None
         m["chg"] = (now_px / p13 - 1) if (m["now"] and p13) else None
-        if qhist:
-            qm = q_momentum(h["c"], qhist)                    # 일봉이 없으면 13F 분기말 가격으로
+        m["trend"] = "13F"
+        dm = daily_momentum(h["tk"], m["now"], ddate, mhist) if (m["now"] and mhist) else {}
+        if dm.get("r12") is not None and dm.get("above") is not None:
+            m["r3"], m["r6"], m["r12"], m["above200"] = dm.get("r3"), dm.get("r6"), dm["r12"], dm["above"]
+            m["trend"] = "daily"                               # 최근 종가까지 이어진 추세
+        elif qhist:
+            qm = q_momentum(h["c"], qhist)                    # 아니면 13F 분기말 가격으로
             m["r3"], m["r6"], m["r12"] = qm.get("r3"), qm.get("r6"), qm.get("r12")
             m["above200"] = qm.get("above")
         if ca is not None and cl is not None and ppe is not None and (max(ca - cl, 0) + ppe) > 0:
@@ -488,10 +595,11 @@ def build(f13, sector_names, cache=None):
                 sc = min(100, sc + 3)            # 큰손(모건스탠리) 자금 유입
             S["d"] = round(sc, 1)
             mo = m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"]
-            lab = "1년" if m["r12"] is not None else "6개월" if m["r6"] is not None else "3개월"
+            lab = ("1년" if m["r12"] is not None else "6개월" if m["r6"] is not None else "3개월") + \
+                (f"(~{int(ddate[5:7])}/{int(ddate[8:])})" if m["trend"] == "daily" else "(13F 분기말)")
             why["d"] = (f"주가 {lab} {mo*100:+.0f}%" if mo is not None else "주가 -") + \
-                ((" · 200일선 위" if it["ps"] == "daily" else " · 1년 평균가 위") if m["above200"] else
-                 (" · 200일선 아래" if it["ps"] == "daily" else " · 1년 평균가 아래") if m["above200"] is False else "") + \
+                ((" · 약 200일 평균가 위" if m["trend"] == "daily" else " · 1년 평균가 위") if m["above200"] else
+                 (" · 약 200일 평균가 아래" if m["trend"] == "daily" else " · 1년 평균가 아래") if m["above200"] is False else "") + \
                 f" · 매출 성장 {m['rg1']*100:.0f}%" + \
                 (" (가속)" if (m["rg0"] is not None and m["rg1"] > m["rg0"]) else "")
         it["S"], it["why"] = S, why
@@ -513,7 +621,7 @@ def build(f13, sector_names, cache=None):
                 "m": {"roe": r(m["roe"]), "pe": r(m["pe"], 1), "pb": r(m["pb"], 2), "peg": r(m["peg"], 2),
                       "eg3": r(m["eg3"]), "rg1": r(m["rg1"]), "mom": r(m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"])},
                 "ms": h.get("st"), "tv": h.get("tv", 0),
-                "px": {"b": r(m["p13"], 2), "now": r(m["now"], 2), "chg": r(m["chg"], 4)}}
+                "px": {"b": r(m["p13"], 2), "now": r(m["now"], 2), "chg": r(m["chg"], 4)}, "tr": m["trend"]}
 
     ranked = sorted([it for it in items if it["total"] is not None], key=lambda it: -it["total"])
     for r_, it in enumerate(ranked):
@@ -565,8 +673,9 @@ def build(f13, sector_names, cache=None):
             hist.append(snap)
             del hist[:-30]
     n_daily = sum(1 for it in items if it["ps"] == "daily")
+    n_trend = sum(1 for it in items if it["m"].get("trend") == "daily")
     return {"asOf": NOW.strftime("%Y-%m-%d %H:%M UTC"), "universe": len(items), "dailyPrice": n_daily,
-            "priceDate": ddate if dpx else None, "baseDate": f13["latest"].get("period"),
+            "priceDate": ddate if dpx else None, "baseDate": f13["latest"].get("period"), "dailyTrend": n_trend,
             "fundChecked": meta.get("checked"), "fundFull": meta.get("day"),
             "years": years, "q13": qperiods, "top": top, "by": by, "review": review, "prevDate": prev_date}
 
