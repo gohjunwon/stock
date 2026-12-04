@@ -731,6 +731,37 @@ def enrich(f13, cmap):
     return secs
 
 
+# ---------------------------------------------------------------- 착시 보정
+def trade_value(h):
+    """주가 변화 효과를 뺀 실제 매매액 = 늘거나 줄어든 주식 수 × 주가(이번 분기, 없으면 직전 분기)."""
+    px = (h["v"] / h["s"]) if h["s"] else ((h["pv"] / h["ps"]) if h["ps"] else 0)
+    return round((h["s"] - h["ps"]) * px)
+
+
+def merge_cusip_changes(f13):
+    """회사 재편·이름 변경으로 증권번호(CUSIP)만 바뀐 종목은 '신규 매수 + 전량 매도'로 잘못 잡힙니다.
+    티커가 같은 '신규'와 '전량 매도'를 한 종목으로 합칩니다."""
+    exits_by_tk = {}
+    for e in f13["exits"]:
+        if e.get("tk"):
+            exits_by_tk.setdefault(e["tk"].upper(), []).append(e)
+    merged = set()
+    for h in f13["holdings"]:
+        if h["st"] != "new" or not h.get("tk"):
+            continue
+        cands = exits_by_tk.get(h["tk"].upper())
+        if not cands:
+            continue
+        e = cands.pop(0)
+        h["ps"], h["pv"], h["pw"] = e["ps"], e["pv"], e["pw"]
+        h["oc"] = e["c"]                    # 예전 증권번호
+        h["st"] = "add" if h["s"] > h["ps"] * 1.0005 else "cut" if h["s"] < h["ps"] * 0.9995 else "hold"
+        merged.add(id(e))
+    if merged:
+        f13["exits"] = [e for e in f13["exits"] if id(e) not in merged]
+        log(f"착시 보정: 증권번호만 바뀐 종목 {len(merged)}개를 한 종목으로 합침")
+
+
 # ---------------------------------------------------------------- 합산
 def aggregate(f13, g_events, news, cmap):
     """최근 2달 자료를 종목별로 합칩니다."""
@@ -754,7 +785,8 @@ def aggregate(f13, g_events, news, cmap):
         if h["st"] == "hold":
             continue
         a = slot(h["c"], h["n"], tk)
-        a["f13"] = {"st": h["st"], "ds": h["s"] - h["ps"], "dv": h["v"] - h["pv"], "w": h["w"], "pw": h["pw"]}
+        a["f13"] = {"st": h["st"], "ds": h["s"] - h["ps"], "dv": h["v"] - h["pv"], "tv": h.get("tv", 0),
+                    "w": h["w"], "pw": h["pw"]}
         if h["st"] in ("new", "add"):
             a["buy"] += 1
         else:
@@ -788,7 +820,7 @@ def aggregate(f13, g_events, news, cmap):
         a["buy" if n["act"] == "buy" else "sell"] += 1
     out = []
     only13 = sorted([a for a in agg.values() if not a["g"] and not a["news"]],
-                    key=lambda a: -abs(a["f13"]["dv"] if a["f13"] else 0))
+                    key=lambda a: -abs(a["f13"]["tv"] if a["f13"] else 0))
     drop = {id(a) for a in only13[1500:]}       # 13F만 있는 종목은 금액 변화 큰 1500개까지만
     for a in agg.values():
         if id(a) in drop:
@@ -827,7 +859,7 @@ def main():
 
     # 화면에 먼저 보일 종목부터 티커 확인
     changes = [h for h in f13["holdings"] if h["st"] != "hold"] + f13["exits"]
-    changes.sort(key=lambda h: -abs(h["v"] - h["pv"]))
+    changes.sort(key=lambda h: -abs(h["s"] - h["ps"]) * ((h["v"] / h["s"]) if h["s"] else 0))
     wanted = [e["c"] for e in g_events] + [h["c"] for h in changes[:2000]] + [h["c"] for h in f13["holdings"][:3000]]
     try:
         update_cusip_map(cmap, list(dict.fromkeys(wanted)))
@@ -839,6 +871,9 @@ def main():
         h["tk"] = cmap.get(h["c"], "")
     for e in g_events:
         e["tk"] = cmap.get(e["c"], "")
+    merge_cusip_changes(f13)
+    for h in f13["holdings"] + f13["exits"]:
+        h["tv"] = trade_value(h)
     import signal
 
     def _alarm(*_):
