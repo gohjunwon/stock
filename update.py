@@ -33,7 +33,7 @@ CUSIP_FILE = os.path.join(ROOT, "cusip_map.json")
 MS_CIK = "895421"
 WINDOW_DAYS = 60        # 화면에 합산해서 보여줄 기간(최근 2달)
 FETCH_DAYS = 150        # 13G 이전 지분율 비교용으로 조금 더 길게 받아 둠
-SCHEMA = 2  # data.json 형식 번호
+SCHEMA = 2  # data.json 형식 번호 (2)
 
 UA = os.environ.get("SEC_UA", "").strip() or "MS_Holdings_Tracker admin@ms-holdings-tracker.io"
 SEC = requests.Session()
