@@ -546,6 +546,148 @@ def update_cusip_map(cmap, wanted):
         log(f"티커: OpenFIGI {done * 10}개 조회 (남은 미확인 {max(0, len(todo) - done * 10)}개)")
 
 
+# ---------------------------------------------------------------- 섹터 · 시가총액
+SECTOR_FILE = os.path.join(ROOT, "sector_map.json")
+SECTORS = ["정보기술", "헬스케어", "금융", "경기소비재", "커뮤니케이션", "산업재", "필수소비재", "에너지",
+           "소재", "유틸리티", "부동산", "ETF·펀드", "기타"]
+FUND_RE = re.compile(r"\bETF\b|\bTR(UST)?\b|\bFD\b|\bFUND\b|SPDR|ISHARES|VANGUARD|INVESCO|PROSHARES|SELECT SECTOR|"
+                     r"\bINDEX\b|DIREXION|WISDOMTREE|GLOBAL X|ARK |SCHWAB|\bJPMORGAN .*ETF|MUNI|INCOME FD", re.I)
+
+
+TICKER_SECTOR = {"GOOGL": "커뮤니케이션", "GOOG": "커뮤니케이션", "META": "커뮤니케이션", "V": "금융", "MA": "금융",
+                 "PYPL": "금융", "AXP": "금융", "FI": "금융", "FIS": "금융", "GPN": "금융", "AMZN": "경기소비재"}
+
+
+def sic_to_sector(sic):
+    """SEC 업종코드(SIC) → 11개 산업 분류(GICS와 비슷하게)."""
+    try:
+        s = int(sic)
+    except (TypeError, ValueError):
+        return ""
+    if s in (6798,) or 6500 <= s <= 6599:
+        return "부동산"
+    if s in (6221, 6722, 6726):
+        return "ETF·펀드"
+    if 6000 <= s <= 6799 or s in (9995,):
+        return "금융"
+    if s in (1311, 1381, 1382, 1389) or 2900 <= s <= 2999 or s in (4922, 4923):
+        return "에너지"
+    if 1000 <= s <= 1499 or 2400 <= s <= 2499 or 2600 <= s <= 2699 or 3000 <= s <= 3399 \
+            or (2800 <= s <= 2899 and not 2830 <= s <= 2844):
+        return "소재"
+    if 2830 <= s <= 2836 or 3841 <= s <= 3851 or 8000 <= s <= 8099 or s in (5122, 5047, 8731):
+        return "헬스케어"
+    if 2840 <= s <= 2844 or 100 <= s <= 999 or 2000 <= s <= 2199 or 5400 <= s <= 5499 or s in (5912, 5141, 5180):
+        return "필수소비재"
+    if 3570 <= s <= 3579 or 3661 <= s <= 3679 or 3820 <= s <= 3829 or 7370 <= s <= 7379 or s in (3577, 3672, 3674, 5045):
+        return "정보기술"
+    if 4800 <= s <= 4899 or 2700 <= s <= 2799 or 7800 <= s <= 7999:
+        return "커뮤니케이션"
+    if 4900 <= s <= 4999:
+        return "유틸리티"
+    if 2200 <= s <= 2399 or 2500 <= s <= 2599 or s == 3651 or 3711 <= s <= 3716 or s == 3751 or 3900 <= s <= 3999 \
+            or 5200 <= s <= 5999 or 7000 <= s <= 7299 or 8200 <= s <= 8299:
+        return "경기소비재"
+    if 1500 <= s <= 1799 or 3400 <= s <= 3569 or 3580 <= s <= 3699 or 3700 <= s <= 3899 or 4000 <= s <= 4799 \
+            or 5000 <= s <= 5199 or 7300 <= s <= 7399 or 8700 <= s <= 8799:
+        return "산업재"
+    return "기타"
+
+
+def enrich(f13, cmap):
+    """보유 종목마다 섹터(sx)와 시가총액(mc)을 붙이고, 섹터별 비중을 계산합니다."""
+    smap = load_json(SECTOR_FILE, {})
+    meta = smap.setdefault("_meta", {})
+    sics = smap.setdefault("sic", {})        # cik -> [sic, 설명]
+    shares_out = smap.setdefault("so", {})   # cik -> 발행주식수
+    t2c = smap.setdefault("t2c", {})         # 티커 -> cik
+    today = NOW.strftime("%Y-%m-%d")
+
+    if meta.get("t2c") != today:
+        r = sec_get("https://www.sec.gov/files/company_tickers.json")
+        if r is not None:
+            t2c.clear()
+            for v in r.json().values():
+                t2c[str(v["ticker"]).upper().replace(".", "-")] = str(v["cik_str"])
+            meta["t2c"] = today
+            log(f"섹터: 티커→회사번호 {len(t2c)}개")
+
+    # 발행주식수(SEC XBRL frames) — 분기 기준일이 바뀌거나 1주일 지나면 다시 받음
+    period = f13.get("latest", {}).get("period", "")
+    if period and (meta.get("so_period") != period or meta.get("so_day", "") < (NOW - timedelta(days=7)).strftime("%Y-%m-%d")):
+        y, m = int(period[:4]), int(period[5:7])
+        q = (m - 1) // 3 + 1
+        frames = []
+        for back in range(3, -1, -1):          # 오래된 것부터 → 최신 값으로 덮어씀
+            qq, yy = q - back, y
+            while qq <= 0:
+                qq += 4
+                yy -= 1
+            frames.append(f"CY{yy}Q{qq}I")
+        nq, ny = (q % 4) + 1, y + (1 if q == 4 else 0)
+        frames.append(f"CY{ny}Q{nq}I")
+        got = 0
+        for fr in frames:
+            for concept in ("us-gaap/CommonStockSharesOutstanding", "dei/EntityCommonStockSharesOutstanding"):
+                r = sec_get(f"https://data.sec.gov/api/xbrl/frames/{concept}/shares/{fr}.json", tries=2)
+                if r is None:
+                    continue
+                try:
+                    for row in r.json().get("data", []):
+                        if row.get("val"):
+                            shares_out[str(row["cik"])] = row["val"]
+                            got += 1
+                except Exception:
+                    pass
+        meta["so_period"], meta["so_day"] = period, today
+        log(f"시총: 발행주식수 {len(shares_out)}개 회사 (읽은 값 {got})")
+
+    items = f13["holdings"] + f13["exits"]
+    order = sorted(items, key=lambda h: -max(h["v"], h["pv"]))
+    need = []
+    for h in order:
+        cik = t2c.get((h.get("tk") or "").upper().replace(".", "-").replace("/", "-"))
+        h["_cik"] = cik
+        if cik and cik not in sics and cik not in need:
+            need.append(cik)
+    budget = int(os.environ.get("SIC_BUDGET", "2500"))
+    for cik in need[:budget]:
+        r = sec_get("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK="
+                    f"{cik}&type=ZZZZ&dateb=&owner=include&count=10&output=atom", tries=2, timeout=30)
+        if r is None:
+            continue
+        m = re.search(rb"<assigned-sic>\s*(\d+)\s*</assigned-sic>", r.content)
+        d = re.search(rb"<assigned-sic-desc>\s*(.*?)\s*</assigned-sic-desc>", r.content)
+        sics[cik] = [m.group(1).decode() if m else "", d.group(1).decode("utf-8", "ignore") if d else ""]
+    if need:
+        log(f"섹터: 업종코드 {min(len(need), budget)}개 조회 (남은 {max(0, len(need) - budget)}개)")
+    save_json(SECTOR_FILE, smap)
+
+    sw = {k: [0.0, 0] for k in SECTORS}
+    for h in items:
+        cik = h.pop("_cik", None)
+        sec = ""
+        if FUND_RE.search(h["n"] or "") and not (cik and sics.get(cik, [""])[0] not in ("", "6221", "6722", "6726")):
+            sec = "ETF·펀드"
+        elif (h.get("tk") or "").upper() in TICKER_SECTOR:
+            sec = TICKER_SECTOR[h["tk"].upper()]
+        elif cik and cik in sics:
+            sec = sic_to_sector(sics[cik][0]) or ("ETF·펀드" if not sics[cik][0] else "기타")
+        else:
+            sec = "기타"
+        h["sx"] = SECTORS.index(sec)
+        so = shares_out.get(cik) if cik else None
+        px = (h["v"] / h["s"]) if h["s"] else ((h["pv"] / h["ps"]) if h["ps"] else 0)
+        h["mc"] = round(px * so / 1e6) if (so and px) else None     # 백만 달러
+        if h["st"] != "exit":
+            sw[sec][0] += h["w"]
+            sw[sec][1] += 1
+    secs = [{"i": SECTORS.index(k), "n": k, "w": round(v[0], 3), "c": v[1]} for k, v in sw.items() if v[1]]
+    secs.sort(key=lambda x: -x["w"])
+    log("섹터 비중: " + ", ".join(f"{x['n']} {x['w']:.1f}%" for x in secs[:6]))
+    return secs
+
+
 # ---------------------------------------------------------------- 합산
 def aggregate(f13, g_events, news, cmap):
     """최근 2달 자료를 종목별로 합칩니다."""
@@ -654,6 +796,12 @@ def main():
         h["tk"] = cmap.get(h["c"], "")
     for e in g_events:
         e["tk"] = cmap.get(e["c"], "")
+    try:
+        sectors = enrich(f13, cmap)
+    except Exception as e:
+        traceback.print_exc()
+        status["errors"].append(f"섹터: {e}")
+        sectors = []
 
     # 13F 이후 새로 5% 이상 신고된 종목은 보유 목록에 추가(매수 반영)
     held = {h["c"] for h in f13["holdings"]}
@@ -673,6 +821,8 @@ def main():
         "g13": g_events,
         "news": news,
         "extra": extra,
+        "sectors": sectors,
+        "sectorNames": SECTORS,
         "agg": aggregate(f13, g_events, news, cmap),
     }
     save_json(DATA_FILE, data)

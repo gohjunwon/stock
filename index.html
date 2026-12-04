@@ -57,6 +57,14 @@ h2{font-size:15px;margin:18px 2px 8px}
 .empty{color:var(--sub);text-align:center;padding:30px 0}
 .err{background:#fff3cd;color:#664d03;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:10px}
 a.ext{color:var(--accent)}
+.sec{display:flex;align-items:baseline;gap:8px;margin:18px 2px 8px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.sec b{font-size:16px} .sec span{font-size:12.5px;color:var(--sub)}
+.bars{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.bar{display:grid;grid-template-columns:92px 1fr 56px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
+.bar i{display:block;height:9px;border-radius:5px;background:var(--accent)}
+@media (prefers-color-scheme: dark){.bar i{background:#5aa2ff}}
+.bar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;color:var(--sub)}
+.smore{display:block;width:100%;padding:9px;border:1px dashed var(--line);border-radius:10px;background:none;color:var(--sub);font-size:13px;margin:2px 0 6px}
 @media (prefers-color-scheme: dark){a.ext{color:#9cc3ff}}
 </style>
 </head>
@@ -81,7 +89,8 @@ a.ext{color:var(--accent)}
 <main id="app"><div class="empty">불러오는 중…</div></main>
 
 <script>
-let D = null, S = null, TAB = 'agg', Q = '', FILTER = 'all', LIMIT = 60;
+let D = null, S = null, TAB = 'agg', Q = '', FILTER = 'all', LIMIT = 60, SL = {}, INFO = {};
+const PER = 10;   // 섹터마다 처음 보여 줄 종목 수
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function money(v){ if(v==null) return '-'; const a=Math.abs(v), s=v<0?'-':'';
@@ -112,6 +121,8 @@ async function load(){
     $('#app').innerHTML = `<div class="err">아직 자료가 없습니다. 첫 자동 수집이 끝나면(보통 10~20분) 새로고침 해 주세요.</div>`;
     $('#m-check').textContent = '자료 없음'; return;
   }
+  INFO = {};
+  for(const h of D.f13.holdings.concat(D.f13.exits)) INFO[h.c] = h;
   const l = D.f13.latest || {};
   $('#m-check').textContent = `서버 확인: ${kst((S && S.lastChecked) || D.updated)} (한국시간)`;
   $('#m-13f').textContent = l.period ? `최신 13F: ${l.period} 기준 · ${l.filed} 제출 · 최근 2달: ${D.windowFrom} 이후` : '';
@@ -145,20 +156,44 @@ function evLine(e){
   return `<div class="ev"><span class="d">${e.d.slice(5)}</span>${badge(ACT[e.act][0],ACT[e.act][1])} <span class="src">${esc(src)}</span>
     <a href="${esc(e.u)}" target="_blank" rel="noopener">${esc(txt)}</a></div>`;
 }
+function capM(mc){ if(mc==null) return '-'; return money(mc*1e6); }
+// 섹터 비중이 큰 순 → 같은 섹터 안에서는 시가총액 큰 순
+function grouped(items, cusipOf, card){
+  const names = D.sectorNames || [], order = (D.sectors || []).map(x => x.i);
+  const by = {};
+  for(const it of items){ const inf = INFO[cusipOf(it)] || {}; const sx = inf.sx ?? names.length - 1; (by[sx] = by[sx] || []).push(it); }
+  Object.keys(by).map(Number).forEach(k => { if(!order.includes(k)) order.push(k); });
+  const wOf = i => (D.sectors || []).find(x => x.i === i);
+  const mcOf = it => { const inf = INFO[cusipOf(it)] || {}; return inf.mc ?? -1; };
+  const vOf = it => { const inf = INFO[cusipOf(it)] || {}; return Math.max(inf.v || 0, inf.pv || 0); };
+  let html = '';
+  for(const i of order){
+    const arr = by[i]; if(!arr || !arr.length) continue;
+    arr.sort((a,b) => mcOf(b) - mcOf(a) || vOf(b) - vOf(a));
+    const lim = SL[i] || (Q ? 30 : PER), w = wOf(i);
+    html += `<div class="sec"><b>${esc(names[i] || '기타')}</b><span>모건스탠리 비중 ${w ? w.w.toFixed(2) + '%' : '-'} · ${arr.length.toLocaleString()}종목 · 시총 큰 순</span></div>`
+      + arr.slice(0, lim).map(card).join('')
+      + (arr.length > lim ? `<button class="smore" data-s="${i}">${esc(names[i])} 더 보기 (${arr.length - lim}개 남음)</button>` : '');
+  }
+  return html || '<div class="empty">해당 종목이 없습니다.</div>';
+}
+function sectorBars(){
+  const S2 = D.sectors || []; if(!S2.length) return '';
+  const max = Math.max(...S2.map(x => x.w));
+  return `<div class="bars">${S2.map(x => `<div class="bar"><span>${esc(x.n)}</span><i style="width:${(x.w/max*100).toFixed(1)}%"></i><em>${x.w.toFixed(1)}%</em></div>`).join('')}</div>`;
+}
 function more(n){ return n > LIMIT ? `<button class="more" id="more">더 보기 (${n - LIMIT}개 남음)</button>` : ''; }
 
 function vAgg(){
   let A = D.agg.filter(a => match(a.tk, a.n, a.k));
   if(FILTER !== 'all') A = A.filter(a => a.net === FILTER);
-  A.sort((x,y) => (y.g.length + y.news.length) - (x.g.length + x.news.length) || Math.abs(y.f13?.dv||0) - Math.abs(x.f13?.dv||0));
-  const body = A.slice(0, LIMIT).map(a => `<div class="card">
+  const body = grouped(A, a => a.k, a => `<div class="card">
       <div class="row1"><span class="tk">${label(a)}</span>${badge(ACT[a.net][0]+' 우세',ACT[a.net][1])}
         ${a.f13 ? badge(ST[a.f13.st][0], ST[a.f13.st][1]) : ''}<span class="right src">매수 ${a.buy} · 매도 ${a.sell}</span></div>
-      <div class="nm">${esc(a.n)}</div>${f13line(a.f13)}
-      ${a.g.slice(0,5).map(evLine).join('')}${a.news.slice(0,5).map(evLine).join('')}</div>`).join('');
-  return summary() + `<p class="note">13F(최신 분기 비교) + 13G·13D 대량보유 신고 + 뉴스를 종목별로 합쳤습니다. 공시·기사가 많은 종목, 금액 변화가 큰 종목 순입니다.</p>`
-    + tools([['all','전체'],['buy','매수 우세'],['sell','매도 우세'],['mix','혼재']])
-    + (body || '<div class="empty">해당 종목이 없습니다.</div>') + more(A.length);
+      <div class="nm">${esc(a.n)}${INFO[a.k]?.mc!=null?' · 시총 '+capM(INFO[a.k].mc):''}</div>${f13line(a.f13)}
+      ${a.g.slice(0,5).map(evLine).join('')}${a.news.slice(0,5).map(evLine).join('')}</div>`);
+  return summary() + `<p class="note">13F(최신 분기 비교) + 13G·13D 대량보유 신고 + 뉴스를 종목별로 합쳤습니다. 모건스탠리 보유 비중이 큰 섹터부터, 섹터 안에서는 시가총액 큰 순입니다.</p>`
+    + tools([['all','전체'],['buy','매수 우세'],['sell','매도 우세'],['mix','혼재']]) + body;
 }
 
 function vSide(side){
@@ -167,16 +202,15 @@ function vSide(side){
   let H = (isBuy ? D.f13.holdings : D.f13.holdings.concat(D.f13.exits)).filter(h => keys.includes(h.st));
   if(FILTER !== 'all') H = H.filter(h => h.st === FILTER);
   H = H.filter(h => match(h.tk, h.n, h.c));
-  H.sort((a,b) => isBuy ? (b.v-b.pv)-(a.v-a.pv) : (a.v-a.pv)-(b.v-b.pv));
   const ev = D.g13.concat(D.news).filter(e => e.act === side && match(e.tk, e.n, e.t, e.c)).sort((a,b) => b.d.localeCompare(a.d));
   const chips = isBuy ? [['all','전체'],['new','신규 매수'],['add','비중 확대']] : [['all','전체'],['cut','비중 축소'],['exit','전량 매도']];
-  const cards = H.slice(0, LIMIT).map(h => `<div class="card">
+  const cards = grouped(H, h => h.c, h => `<div class="card">
       <div class="row1"><span class="tk">${label(h)}</span>${badge(ST[h.st][0], ST[h.st][1])}<span class="right"><b class="${isBuy?'up':'dn'}">${money(h.v-h.pv)}</b></span></div>
-      <div class="nm">${esc(h.n)}</div>
-      <div class="kv"><span>주식수 <b>${shares(h.ps)} → ${shares(h.s)}</b></span><span>비중 <b>${pct(h.pw)} → ${pct(h.w)}</b></span><span>변화 <b class="${isBuy?'up':'dn'}">${pp(h.w-h.pw)}</b></span></div></div>`).join('');
+      <div class="nm">${esc(h.n)}${h.mc!=null?' · 시총 '+capM(h.mc):''}</div>
+      <div class="kv"><span>주식수 <b>${shares(h.ps)} → ${shares(h.s)}</b></span><span>비중 <b>${pct(h.pw)} → ${pct(h.w)}</b></span><span>변화 <b class="${isBuy?'up':'dn'}">${pp(h.w-h.pw)}</b></span></div></div>`);
   return tools(chips)
     + `<h2>최근 2달 대량보유 신고·뉴스 (${ev.length})</h2>` + (ev.slice(0,30).map(e => `<div class="card" style="padding:4px 14px 10px">${evLine(e)}${e.tk?`<div class="nm" style="margin-top:4px">${esc(e.tk)} ${esc(e.n||'')}</div>`:''}</div>`).join('') || '<div class="empty">없음</div>')
-    + `<h2>13F 분기 비교: ${isBuy?'산 종목':'판 종목'} (${H.length}) · 금액 변화 큰 순</h2>` + (cards || '<div class="empty">없음</div>') + more(H.length);
+    + `<h2>13F 분기 비교: ${isBuy?'산 종목':'판 종목'} (${H.length.toLocaleString()}) · 섹터 비중 큰 순 → 시총 큰 순</h2>` + cards;
 }
 
 function vHold(){
@@ -184,14 +218,15 @@ function vHold(){
   if(FILTER !== 'all') H = H.filter(h => h.st === FILTER);
   const X = (D.extra || []).filter(x => match(x.tk, x.n, x.c));
   const tot = D.f13.latest.total;
-  const cards = H.slice(0, LIMIT).map((h,i) => `<div class="card">
+  const cards = grouped(H, h => h.c, h => `<div class="card">
       <div class="row1"><span class="tk">${label(h)}</span>${h.st!=='hold'?badge(ST[h.st][0], ST[h.st][1]):''}<span class="right"><b>${pct(h.w)}</b></span></div>
-      <div class="nm">${esc(h.n)}</div>
-      <div class="kv"><span>평가액 <b>${money(h.v)}</b></span><span>주식수 <b>${shares(h.s)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':h.w<h.pw?'dn':''}">${pp(h.w-h.pw)}</b></span></div></div>`).join('');
+      <div class="nm">${esc(h.n)}${h.mc!=null?' · 시총 '+capM(h.mc):''}</div>
+      <div class="kv"><span>평가액 <b>${money(h.v)}</b></span><span>주식수 <b>${shares(h.s)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':h.w<h.pw?'dn':''}">${pp(h.w-h.pw)}</b></span></div></div>`);
   return `<p class="note">최신 13F 기준 보유 ${D.f13.holdings.length.toLocaleString()}종목 · 합계 ${money(tot)}. 전량 매도한 종목은 빠지고, 13F 이후 새로 5% 이상 신고된 종목은 위에 추가됩니다.</p>`
     + (X.length ? `<h2>13F 이후 새로 매수 신고된 종목 (${X.length})</h2>` + X.map(x => `<div class="card"><div class="row1"><span class="tk">${label(x)}</span>${badge('신규 추가','buy')}<span class="right src">${x.d} · 13G</span></div><div class="nm">${esc(x.n)}</div><div class="kv"><span>지분 <b>${x.pct!=null?(+x.pct).toFixed(2)+'%':'-'}</b></span><a class="ext" href="${esc(x.u)}" target="_blank" rel="noopener">공시 보기</a></div></div>`).join('') : '')
     + tools([['all','전체'],['new','신규'],['add','확대'],['cut','축소'],['hold','유지']])
-    + `<h2>보유 종목 · 비중 큰 순</h2>` + (cards || '<div class="empty">없음</div>') + more(H.length);
+    + `<h2>섹터별 비중</h2>` + sectorBars()
+    + `<h2>보유 종목 · 섹터 비중 큰 순 → 시총 큰 순</h2>` + cards;
 }
 
 function vFeed(){
@@ -225,13 +260,14 @@ function render(){
   const v = {agg:vAgg, buy:()=>vSide('buy'), sell:()=>vSide('sell'), hold:vHold, feed:vFeed, info:vInfo}[TAB]();
   $('#app').innerHTML = v;
   const q = $('#q');
-  if(q){ q.oninput = () => { Q = q.value.trim(); LIMIT = 60; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos,pos); }; }
-  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTER = b.dataset.f; LIMIT = 60; render(); });
+  if(q){ q.oninput = () => { Q = q.value.trim(); LIMIT = 60; SL = {}; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos,pos); }; }
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTER = b.dataset.f; LIMIT = 60; SL = {}; render(); });
+  document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const i = +b.dataset.s; SL[i] = (SL[i] || (Q ? 30 : PER)) + 50; render(); });
   const m = $('#more'); if(m) m.onclick = () => { LIMIT += 100; render(); };
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
-  TAB = b.dataset.t; FILTER = 'all'; LIMIT = 60; render(); window.scrollTo(0,0);
+  TAB = b.dataset.t; FILTER = 'all'; LIMIT = 60; SL = {}; render(); window.scrollTo(0,0);
 });
 load();
 </script>

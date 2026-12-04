@@ -39,7 +39,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data.json status.json cache.json cusip_map.json
+          git add data.json status.json cache.json cusip_map.json sector_map.json
           git diff --staged --quiet && exit 0
           git commit -q -m "자료 갱신 $(date -u '+%Y-%m-%d %H:%M UTC')"
           for i in 1 2 3; do
