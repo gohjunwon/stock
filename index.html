@@ -336,7 +336,7 @@ function guruCard(x, i, key){
   return `<div class="card"><div class="row1"><span class="rank">${i+1}</span><span class="tk">${esc(x.tk)}</span>
       ${!key ? `<span class="badge b-${x.ag>=4?'buy':'mix'}">${x.ag}명 동의</span>` : ''}${ms}${yf(x.tk)}<span class="right score">${big!=null?big.toFixed(0):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
     <div class="nm">${esc(x.n)} · ${esc(x.sec)} · 시총 ${capM(x.mc)}</div>
-    <div class="kv"><span>PER <b>${x.m.pe ?? '-'}</b></span><span>ROE <b>${pctTxt(x.m.roe)}</b></span><span>이익성장 <b>${pctTxt(x.m.eg3)}</b>/년</span><span>주가 <b class="${(x.m.mom||0)>0?'up':'dn'}">${x.m.mom!=null?(x.m.mom>0?'+':'')+pctTxt(x.m.mom):'-'}</b></span></div>
+    <div class="kv"><span>PER <b>${x.m.pe ?? '-'}</b></span><span>ROE <b>${pctTxt(x.m.roe)}</b></span><span>이익성장 <b>${pctTxt(x.m.eg3)}</b>/년</span><span>1년 주가 <b class="${(x.m.mom||0)>0?'up':'dn'}">${x.m.mom!=null?(x.m.mom>0?'+':'')+pctTxt(x.m.mom):'-'}</b></span></div>
     ${pxLine}${split}${bars}<div class="why">${whys}</div></div>`;
 }
 function reviewBox(G){
