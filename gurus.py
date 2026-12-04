@@ -42,6 +42,8 @@ INST = {  # 시점 항목
     "ppe": ["PropertyPlantAndEquipmentNet"],
 }
 FIN_SECTORS = {"금융", "부동산", "유틸리티"}
+NOT_COMMON = U.re.compile(r"\bNOTES?\b|\bNT\b|\bDEB|\bBOND|\bPFD\b|\bPREF|PREFERRED|\bDEP SHS|\bWT\b|WARRANT|\bRIGHTS?\b|"
+                          r"\bUNITS?\b|%|\bSR\b|\bSUB\b|\bJR\b|\bSUBORD|\bLKD\b|LINKED|\bETN\b|\bCAL\b", U.re.I)
 
 
 # ---------------------------------------------------------------- 재무 (SEC frames)
@@ -121,7 +123,7 @@ def load_prices(tickers, budget_sec=150):
             txt = r.text
         except Exception:
             fail += 1
-            if fail >= 15 and n == 0:
+            if fail >= 5 and n == 0:
                 break
             continue
         if "limit" in txt.lower()[:200]:
@@ -137,8 +139,8 @@ def load_prices(tickers, budget_sec=150):
         if len(closes) < 60:
             fail += 1
             pf[tk] = {"got": today, "none": 1}
-            if fail >= 15 and n == 0:
-                U.log("대가: Stooq 응답 없음 → 13F 주가로 대신")
+            if fail >= 5 and n == 0:
+                U.log("대가: Stooq 응답 없음 → 13F 분기말 주가로 대신 (응답 앞부분: " + U.re.sub(r"\s+", " ", txt[:80]) + ")")
                 break
             continue
         c = [x[1] for x in closes]
@@ -156,6 +158,67 @@ def load_prices(tickers, budget_sec=150):
     have = sum(1 for t in tickers if pf.get(t, {}).get("p"))
     U.log(f"대가: 주가 새로 {n}개, 보유 {have}/{len(tickers)}개 ({time.time() - t0:.0f}초)")
     return pf
+
+
+# ---------------------------------------------------------------- 13F 분기말 주가 이력 (공식 자료)
+Q13_FILE = U.os.path.join(U.ROOT, "prices13f.json")
+
+
+def load_13f_prices(f13):
+    """최근 5개 분기말 주가(13F 평가액 ÷ 주식수). 지난 분기들은 한 번만 읽어 저장합니다."""
+    store = U.load_json(Q13_FILE, {})
+    cur = {h["c"]: h["v"] / h["s"] for h in f13["holdings"] if h["s"]}
+    prv = {h["c"]: h["pv"] / h["ps"] for h in f13["holdings"] + f13["exits"] if h["ps"]}
+    lp, pp = f13["latest"].get("period"), f13["prev"].get("period")
+    store[lp], store[pp] = {k: round(v, 4) for k, v in cur.items()}, {k: round(v, 4) for k, v in prv.items()}
+    lst = [f for f in U.list_filings("13F-HR", max_pages=1) if f.get("filing-type") == "13F-HR"]
+    periods = [lp, pp]
+    t0 = time.time()
+    for f in lst:
+        if len(periods) >= 5 or time.time() - t0 > 240:
+            break
+        acc = f["accession-number"]
+        if acc in (f13["latest"].get("acc"), f13["prev"].get("acc")):
+            continue
+        known = next((p for p, v in store.items() if isinstance(v, dict) and v.get("_acc") == acc), None)
+        if known:
+            if known not in periods:
+                periods.append(known)
+            continue
+        try:
+            q = U.parse_13f(acc)
+        except Exception as e:
+            U.log(f"대가: 지난 13F 읽기 실패 {acc}: {e}")
+            continue
+        if not q["period"] or q["period"] in periods:
+            continue
+        d = {c: round(x["v"] / x["s"], 4) for c, x in q["rows"].items() if x["s"]}
+        d["_acc"] = acc
+        store[q["period"]] = d
+        periods.append(q["period"])
+    periods = sorted(set(periods), reverse=True)[:5]
+    for p in [p for p in store if p not in periods]:
+        del store[p]
+    U.save_json(Q13_FILE, store)
+    U.log(f"대가: 13F 분기말 주가 {len(periods)}개 분기 ({', '.join(periods)})")
+    return [store[p] for p in periods], periods
+
+
+def q_momentum(cusip, hist):
+    """분기말 가격으로 3·6·12개월 수익률과 '1년 평균선 위' 여부. 주식분할 의심(한 분기 3배 이상 변동)은 버림."""
+    px = [q.get(cusip) for q in hist]
+    for a, b in zip(px, px[1:]):
+        if a and b and (a / b > 3 or a / b < 1 / 3):
+            return {}
+    out = {}
+    if px[0]:
+        for k, i in (("r3", 1), ("r6", 2), ("r12", 4)):
+            if len(px) > i and px[i]:
+                out[k] = round(px[0] / px[i] - 1, 4)
+        vals = [p for p in px if p]
+        if len(vals) >= 3:
+            out["above"] = px[0] > sum(vals) / len(vals)
+    return out
 
 
 # ---------------------------------------------------------------- 점수 계산 도우미
@@ -191,22 +254,30 @@ def ser(d, key, years):
     return [s.get(str(y)) for y in years]
 
 
-def build(f13, sector_names):
+def build(f13, sector_names, cache=None):
     smap = U.load_json(U.SECTOR_FILE, {})
     t2c = smap.get("t2c", {})
-    rows = []
-    for h in f13["holdings"]:
+    rows, seen_cik = [], {}
+    for h in sorted(f13["holdings"], key=lambda x: -x["v"]):
         sec = sector_names[h.get("sx", 12)] if h.get("sx") is not None else "기타"
         if sec in ("ETF·펀드", "기타") or not h.get("tk") or not h.get("mc") or h["mc"] < MIN_MC or h.get("adr"):
             continue
+        if NOT_COMMON.search(h.get("cl") or "") or NOT_COMMON.search(h.get("n") or ""):
+            continue                       # 채권·노트·우선주·워런트 등은 보통주가 아님
         cik = t2c.get(U.re.sub(r"[./]", "-", h["tk"].upper()))
-        if not cik:
-            continue
+        if not cik or cik in seen_cik:
+            continue                       # 같은 회사는 보유액이 가장 큰 종목 하나만
+        seen_cik[cik] = 1
         rows.append({"h": h, "cik": cik, "sec": sec})
     if not rows:
         return None
     fund, meta = load_fundamentals({r["cik"] for r in rows})
     prices = load_prices([r["h"]["tk"] for r in rows])
+    try:
+        qhist, qperiods = load_13f_prices(f13)
+    except Exception as e:
+        U.log(f"대가: 13F 주가 이력 실패 {e}")
+        qhist, qperiods = [], []
     years = meta.get("years") or [NOW.year - 4, NOW.year - 3, NOW.year - 2, NOW.year - 1]
 
     items = []
@@ -256,11 +327,15 @@ def build(f13, sector_names):
             "above200": (pr["p"] > pr["ma200"]) if pr.get("p") and pr.get("ma200") else None,
             "graham": math.sqrt(22.5 * ni_last * eq) / mc if (ni_last > 0 and eq > 0) else None,
         }
-        if m["r3"] is None and h.get("ps") and h.get("pv") and p13:
-            m["r3"] = p13 / (h["pv"] / h["ps"]) - 1          # 대신: 직전 분기말 → 최근 분기말
-        cap_base = ((ca - cl) if (ca is not None and cl is not None) else 0) + (ppe or 0)
-        m["roc"] = oi_last / cap_base if (oi_last is not None and cap_base > 0) else \
-            (oi_last / (eq + ltd - cash) if (oi_last is not None and eq + ltd - cash > 0) else None)
+        if price_src != "daily" and qhist:
+            qm = q_momentum(h["c"], qhist)                    # 일봉이 없으면 13F 분기말 가격으로
+            m["r3"], m["r6"], m["r12"] = qm.get("r3"), qm.get("r6"), qm.get("r12")
+            m["above200"] = qm.get("above")
+        if ca is not None and cl is not None and ppe is not None and (max(ca - cl, 0) + ppe) > 0:
+            cap_base = max(ca - cl, 0) + ppe       # 그린블랫 원래 정의: 순운전자본 + 순유형자산
+        else:
+            cap_base = eq + ltd - cash             # 자료가 없으면 투하자본으로 대신
+        m["roc"] = oi_last / cap_base if (oi_last is not None and cap_base > 0) else None
         m["peg"] = (m["pe"] / (m["eg3"] * 100)) if (m["pe"] and m["eg3"] and m["eg3"] > 0) else None
         items.append({"h": h, "sec": r["sec"], "fin": fin, "m": m, "mc": mc, "ps": price_src})
     if len(items) < 20:
@@ -326,7 +401,8 @@ def build(f13, sector_names):
             mo = m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"]
             lab = "1년" if m["r12"] is not None else "6개월" if m["r6"] is not None else "3개월"
             why["d"] = (f"주가 {lab} {mo*100:+.0f}%" if mo is not None else "주가 -") + \
-                (" · 200일선 위" if m["above200"] else " · 200일선 아래" if m["above200"] is False else "") + \
+                ((" · 200일선 위" if it["ps"] == "daily" else " · 1년 평균가 위") if m["above200"] else
+                 (" · 200일선 아래" if it["ps"] == "daily" else " · 1년 평균가 아래") if m["above200"] is False else "") + \
                 f" · 매출 성장 {m['rg1']*100:.0f}%" + \
                 (" (가속)" if (m["rg0"] is not None and m["rg1"] > m["rg0"]) else "")
         it["S"], it["why"] = S, why
@@ -344,10 +420,62 @@ def build(f13, sector_names):
                       "eg3": r(m["eg3"]), "rg1": r(m["rg1"]), "mom": r(m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"])},
                 "ms": h.get("st"), "tv": h.get("tv", 0)}
 
-    overall = sorted([it for it in items if it["total"] is not None], key=lambda it: -it["total"])[:10]
+    ranked = sorted([it for it in items if it["total"] is not None], key=lambda it: -it["total"])
+    for r_, it in enumerate(ranked):
+        it["rank"] = r_ + 1
+    overall = ranked[:10]
     by = {}
     for k in ("b", "d", "l", "g", "gr"):
         by[k] = [pack(it) for it in sorted([it for it in items if k in it["S"]], key=lambda it: -it["S"][k])[:10]]
+    top = [pack(it) for it in overall]
+
+    # ---- 지난번 선정 종목 점검: 지금도 각 투자자 관점에서 매수인지 매도인지
+    review, prev_date = [], None
+    snap = {"date": NOW.strftime("%Y-%m-%d %H:%M UTC"), "top": [x["tk"] for x in top],
+            "by": {k: [x["tk"] for x in v] for k, v in by.items()}}
+    if cache is not None:
+        hist = cache.setdefault("guru_hist", [])
+        prev = hist[-1] if hist else None
+        if prev:
+            prev_date = prev["date"]
+            idx = {it["h"]["tk"]: it for it in items}
+            lists = {"all": prev.get("top", [])}
+            lists.update(prev.get("by", {}))
+            seen = {}
+            for lk, tks in lists.items():
+                for rk, tk in enumerate(tks):
+                    seen.setdefault(tk, {})[lk] = rk + 1
+            for tk, was in seen.items():
+                it = idx.get(tk)
+                v = {}
+                for k in ("b", "d", "l", "g", "gr"):
+                    v[k] = verdict(it, k)
+                buys = sum(1 for x in v.values() if x == "buy")
+                sells = sum(1 for x in v.values() if x == "sell")
+                review.append({
+                    "tk": tk, "n": it["h"]["n"] if it else "", "was": was, "v": v,
+                    "S": it["S"] if it else {}, "t": it.get("total") if it else None, "rank": it.get("rank") if it else None,
+                    "all": "buy" if buys >= 3 else "sell" if sells >= 3 else "hold",
+                    "out": None if it else "분석 대상에서 빠짐(시총 50억 달러 미만·자료 없음 등)",
+                })
+            review.sort(key=lambda x: (min(x["was"].values()), x["tk"]))
+        changed = (not prev) or prev.get("top") != snap["top"] or prev.get("by") != snap["by"] \
+            or prev.get("date", "")[:10] != snap["date"][:10]
+        if changed:
+            hist.append(snap)
+            del hist[:-30]
     daily = sum(1 for it in items if it["ps"] == "daily")
     return {"asOf": NOW.strftime("%Y-%m-%d %H:%M UTC"), "universe": len(items), "dailyPrice": daily,
-            "years": years, "top": [pack(it) for it in overall], "by": by}
+            "years": years, "q13": qperiods, "top": top, "by": by, "review": review, "prevDate": prev_date}
+
+
+def verdict(it, k):
+    """투자자 k의 관점: 60점 이상 매수, 40~60 관망, 40 미만 매도, 원칙에 안 맞으면 매도, 평가 대상 아님은 na."""
+    if it is None:
+        return "na"
+    if k in it["S"]:
+        sc = it["S"][k]
+        return "buy" if sc >= 60 else "hold" if sc >= 40 else "sell"
+    if k == "gr" and it["fin"]:
+        return "na"                # 그린블랫 공식은 금융·부동산·유틸리티를 처음부터 제외
+    return "sell"                  # 필수 조건(흑자 지속·성장 범위·매출 성장 등)을 못 채움

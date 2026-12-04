@@ -576,6 +576,8 @@ def sic_to_sector(sic):
         return "헬스케어"         # 건강보험(유나이티드헬스 등)
     if s == 3559:
         return "정보기술"         # 반도체 장비(ASML·램리서치 등)
+    if 3020 <= s <= 3021 or 3140 <= s <= 3149:
+        return "경기소비재"       # 신발
     if 6000 <= s <= 6799 or s in (9995,):
         return "금융"
     if s in (1311, 1381, 1382, 1389) or 2900 <= s <= 2999 or s in (4922, 4923):
@@ -593,7 +595,7 @@ def sic_to_sector(sic):
         return "커뮤니케이션"
     if 4900 <= s <= 4999:
         return "유틸리티"
-    if 2200 <= s <= 2399 or 2500 <= s <= 2599 or s == 3651 or 3711 <= s <= 3716 or s == 3751 or 3900 <= s <= 3999 \
+    if 3020 <= s <= 3021 or 3140 <= s <= 3149 or 2200 <= s <= 2399 or 2500 <= s <= 2599 or s == 3651 or 3711 <= s <= 3716 or s == 3751 or 3900 <= s <= 3999 \
             or 5200 <= s <= 5999 or 7000 <= s <= 7299 or 8200 <= s <= 8299:
         return "경기소비재"
     if 1500 <= s <= 1799 or 3400 <= s <= 3569 or 3580 <= s <= 3699 or 3700 <= s <= 3899 or 4000 <= s <= 4799 \
@@ -905,8 +907,8 @@ def main():
     try:
         import gurus
         gurus.U = sys.modules[__name__]
-        signal.alarm(420)                   # 대가 분석 단계는 최대 7분
-        g = gurus.build(f13, SECTORS)
+        signal.alarm(600)                   # 대가 분석 단계는 최대 10분
+        g = gurus.build(f13, SECTORS, cache)
         signal.alarm(0)
         if g:
             gurus_data = g

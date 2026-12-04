@@ -122,7 +122,7 @@ function kst(utc){ if(!utc) return '-'; const m=utc.match(/(\d{4})-(\d\d)-(\d\d)
 const ST = {new:['신규 매수','buy'], add:['비중 확대','buy'], cut:['비중 축소','sell'], exit:['전량 매도','sell'], hold:['유지','mix']};
 const ACT = {buy:['매수','buy'], sell:['매도','sell'], info:['보고','mix'], mix:['혼재','mix']};
 const badge = (t,c) => `<span class="badge b-${c}">${esc(t)}</span>`;
-const label = h => esc(h.tk || h.n?.slice(0,12) || h.c);
+const label = h => esc(h.tk || h.n?.slice(0,12) || h.c) + (h.tk ? ' <a class="src" style="font-weight:400" href="https://finance.yahoo.com/quote/' + encodeURIComponent(String(h.tk).replace('.','-')) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">야후</a>' : '');
 function match(...xs){ if(!Q) return true; const q=Q.toLowerCase(); return xs.some(x => String(x||'').toLowerCase().includes(q)); }
 
 // ---------- 직접 갱신 ----------
@@ -318,6 +318,8 @@ const GURU = {
   gr: {n:'조엘 그린블랫', s:'그린블랫', d:'마법공식 — 좋은 사업(자본수익률)을 싼 값(이익수익률)에.', r:['이익수익률 = 영업이익 ÷ (시가총액 + 장기부채 − 현금)', '자본수익률 = 영업이익 ÷ (순운전자본 + 순유형자산)', '두 순위를 반씩 합산', '금융·부동산·유틸리티 제외']},
 };
 const GK = ['b','d','l','g','gr'];
+const yf = tk => tk ? `<a class="ext src" href="https://finance.yahoo.com/quote/${encodeURIComponent(String(tk).replace('.','-'))}" target="_blank" rel="noopener">야후</a>` : '';
+const VB = {buy:['매수','buy'], hold:['관망','mix'], sell:['매도','sell'], na:['해당없음','mix']};
 let GSEL = 'all';
 const pctTxt = (v, d=0) => v==null ? '-' : (v*100).toFixed(d) + '%';
 function guruCard(x, i, key){
@@ -326,10 +328,28 @@ function guruCard(x, i, key){
   const bars = `<div class="gbars">${GK.map(k => `<div class="gb">${GURU[k].s}<i><b style="width:${x.S[k]||0}%"></b></i>${x.S[k]!=null?Math.round(x.S[k]):'—'}</div>`).join('')}</div>`;
   const whys = (key ? [key] : GK.filter(k => x.why[k])).map(k => `<div><b>${GURU[k].s}</b> ${esc(x.why[k]||'평가 대상 아님')}</div>`).join('');
   return `<div class="card"><div class="row1"><span class="rank">${i+1}</span><span class="tk">${esc(x.tk)}</span>
-      ${!key ? `<span class="badge b-${x.ag>=4?'buy':'mix'}">${x.ag}명 동의</span>` : ''}${ms}<span class="right score">${big!=null?big.toFixed(0):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
+      ${!key ? `<span class="badge b-${x.ag>=4?'buy':'mix'}">${x.ag}명 동의</span>` : ''}${ms}${yf(x.tk)}<span class="right score">${big!=null?big.toFixed(0):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
     <div class="nm">${esc(x.n)} · ${esc(x.sec)} · 시총 ${capM(x.mc)}</div>
     <div class="kv"><span>PER <b>${x.m.pe ?? '-'}</b></span><span>ROE <b>${pctTxt(x.m.roe)}</b></span><span>이익성장 <b>${pctTxt(x.m.eg3)}</b>/년</span><span>주가 <b class="${(x.m.mom||0)>0?'up':'dn'}">${x.m.mom!=null?(x.m.mom>0?'+':'')+pctTxt(x.m.mom):'-'}</b></span></div>
     ${bars}<div class="why">${whys}</div></div>`;
+}
+function reviewBox(G){
+  if(!G.prevDate) return `<div class="philo"><b>지난 선정 종목 점검</b> — 다음 갱신부터, 이번에 뽑힌 종목이 각 투자자 관점에서 아직 매수인지 매도인지 여기에 나옵니다.</div>`;
+  const lk = GSEL;
+  let R = (G.review || []).filter(r => r.was[lk] != null);
+  R.sort((a,b) => a.was[lk] - b.was[lk]);
+  if(!R.length) return '';
+  const rows = R.map(r => {
+    const main = lk === 'all' ? r.all : r.v[lk];
+    const vb = GK.map(k => { const v = VB[r.v[k]]; return `<span class="badge b-${v[1]}" style="font-weight:${k===lk?800:600}">${GURU[k].s} ${v[0]}</span>`; }).join(' ');
+    return `<div class="card"><div class="row1"><span class="rank" style="background:var(--sub)">${r.was[lk]}</span><span class="tk">${esc(r.tk)}</span>${yf(r.tk)}
+        ${badge(lk==='all' ? ({buy:'매수 유지',hold:'관망',sell:'매도 전환'}[main]) : (VB[main][0] + (main==='buy'?' 유지':main==='sell'?' 전환':'')), VB[main][1])}
+        <span class="right src">지금 ${r.rank ? r.rank + '위 · ' + Math.round(r.t) + '점' : (r.t!=null ? Math.round(r.t)+'점' : '순위 밖')}</span></div>
+      <div class="nm">${esc(r.n || r.out || '')}</div><div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${vb}</div></div>`;
+  }).join('');
+  const nb = R.filter(r => (lk==='all'?r.all:r.v[lk]) === 'buy').length, ns = R.filter(r => (lk==='all'?r.all:r.v[lk]) === 'sell').length;
+  return `<h2>지난 선정 종목 점검 · ${esc(kst(G.prevDate))} 선정분</h2>
+    <p class="note">${lk==='all'?'5인 종합':GURU[lk].n} 목록 ${R.length}종목 중 지금도 매수 ${nb} · 매도 전환 ${ns}. 기준: 60점 이상 매수, 40~60 관망, 40 미만이거나 필수 조건(흑자 지속 등)을 못 채우면 매도. 종합은 5명 중 3명 이상 의견.</p>` + rows;
 }
 function vGuru(){
   const G = D.gurus;
@@ -344,8 +364,8 @@ function vGuru(){
     head = `<div class="philo"><b>${g.n}</b> — ${g.d}<ul style="margin:6px 0 0;padding-left:18px">${g.r.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
     list = (G.by[GSEL] || []).map((x,i) => guruCard(x, i, GSEL)).join('');
   }
-  return chips + head + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>')
-    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 자료(${G.years[0]}~${G.years[G.years.length-1]}년) · 주가 ${G.dailyPrice.toLocaleString()}개는 최근 일봉, 나머지는 13F 분기말 가격 · 계산 ${esc(kst(G.asOf))}<br>
+  return chips + head + `<h2>지금 TOP 10</h2>` + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>') + reviewBox(G)
+    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 자료(${G.years[0]}~${G.years[G.years.length-1]}년) · 주가 추세는 ${G.dailyPrice ? G.dailyPrice.toLocaleString() + '개 최근 일봉, 나머지 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
       규칙으로 흉내 낸 것이지 실제 그 투자자가 고른 종목이 아닙니다. 투자 판단은 본인 책임입니다.</p>`;
 }
 
