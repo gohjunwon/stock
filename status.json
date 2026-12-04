@@ -1,8 +1,8 @@
 {
- "lastChecked": "2026-12-04 13:45 UTC",
+ "lastChecked": "2026-12-04 13:47 UTC",
  "ok": true,
  "errors": [],
- "seconds": 42,
+ "seconds": 57,
  "counts": {
   "holdings": 7708,
   "exits": 772,
@@ -11,19 +11,18 @@
   "tickers": 17874
  },
  "log": [
-  "[13:45:49] 13F: 새 분기 공시 없음 → 기존 계산 재사용",
-  "[13:45:50] SC 13G: 목록 100건",
-  "[13:45:50] SC 13D: 목록 100건",
-  "[13:45:50] SCHEDULE 13G: 목록 200건",
-  "[13:45:50] SCHEDULE 13D: 목록 3건",
-  "[13:45:50] 13G/13D: 새로 읽은 공시 0건, 보관 118건",
-  "[13:46:00] 뉴스 오류(모건스탠리 지분 매수): ParseError",
-  "[13:46:04] 뉴스: 새 기사 0건, 최근 2달 보관 27건",
-  "[13:46:04] 섹터 비중: 정보기술 26.4%, ETF·펀드 25.4%, 금융 8.6%, 산업재 7.4%, 경기소비재 7.0%, 헬스케어 6.6%",
-  "[13:46:26] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q1I.json",
-  "[13:46:27] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q2I.json",
-  "[13:46:29] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q3I.json",
-  "[13:46:31] 대가: SEC 재무 전체 확인 96건, 949개 회사 (27초)",
-  "[13:46:31] 대가: 13F 분기말 주가 5개 분기 (2026-09-30, 2026-06-30, 2026-03-31, 2025-12-31, 2025-09-30)"
+  "[13:47:20] 13F: 새 분기 공시 없음 → 기존 계산 재사용",
+  "[13:47:20] SC 13G: 목록 100건",
+  "[13:47:20] SC 13D: 목록 100건",
+  "[13:47:20] SCHEDULE 13G: 목록 200건",
+  "[13:47:21] SCHEDULE 13D: 목록 3건",
+  "[13:47:21] 13G/13D: 새로 읽은 공시 0건, 보관 118건",
+  "[13:47:35] 뉴스: 새 기사 0건, 최근 2달 보관 27건",
+  "[13:47:35] 섹터 비중: 정보기술 26.4%, ETF·펀드 25.4%, 금융 8.6%, 산업재 7.2%, 경기소비재 7.0%, 헬스케어 6.6%",
+  "[13:48:08] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q1I.json",
+  "[13:48:10] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q2I.json",
+  "[13:48:12] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q3I.json",
+  "[13:48:16] 대가: SEC 재무 전체 확인 96건, 949개 회사 (40초)",
+  "[13:48:16] 대가: 13F 분기말 주가 5개 분기 (2026-09-30, 2026-06-30, 2026-03-31, 2025-12-31, 2025-09-30)"
  ]
 }
