@@ -481,6 +481,11 @@ def build_news(cache):
     cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
     for k in [k for k, v in store.items() if v["d"] < cutoff or ANALYST_RE.search(v["t"]) or not OWN_RE.search(v["t"])]:
         del store[k]
+    for v in store.values():            # 예전에 저장된 기사도 회사명·티커를 다시 뽑음
+        tm = TICKER_RE.search(v["t"]) or TICKER2_RE.search(v["t"])
+        nm = NAME_RE.search(v["t"]) or NAME2_RE.search(v["t"])
+        v["tk"] = tm.group(1) if tm else ""
+        v["n"] = nm.group(1).strip() if nm else ""
     log(f"뉴스: 새 기사 {got}건, 최근 2달 보관 {len(store)}건")
     return sorted(store.values(), key=lambda x: x["d"], reverse=True)
 
