@@ -157,6 +157,7 @@ function evLine(e){
     <a href="${esc(e.u)}" target="_blank" rel="noopener">${esc(txt)}</a></div>`;
 }
 function capM(mc){ if(mc==null) return '-'; return money(mc*1e6); }
+const capTxt = h => h && h.mc!=null ? ' · 시총 '+capM(h.mc) : (h && h.adr ? ' · ADR(시총 미확인)' : '');
 // 섹터 비중이 큰 순 → 같은 섹터 안에서는 시가총액 큰 순
 function grouped(items, cusipOf, card){
   const names = D.sectorNames || [], order = (D.sectors || []).map(x => x.i);
@@ -164,7 +165,7 @@ function grouped(items, cusipOf, card){
   for(const it of items){ const inf = INFO[cusipOf(it)] || {}; const sx = inf.sx ?? names.length - 1; (by[sx] = by[sx] || []).push(it); }
   Object.keys(by).map(Number).forEach(k => { if(!order.includes(k)) order.push(k); });
   const wOf = i => (D.sectors || []).find(x => x.i === i);
-  const mcOf = it => { const inf = INFO[cusipOf(it)] || {}; return inf.mc ?? -1; };
+  const mcOf = it => { const inf = INFO[cusipOf(it)] || {}; return inf.mc ?? -1; };   // 시총 모르는 종목은 맨 뒤(보유액 큰 순)
   const vOf = it => { const inf = INFO[cusipOf(it)] || {}; return Math.max(inf.v || 0, inf.pv || 0); };
   let html = '';
   for(const i of order){
@@ -190,7 +191,7 @@ function vAgg(){
   const body = grouped(A, a => a.k, a => `<div class="card">
       <div class="row1"><span class="tk">${label(a)}</span>${badge(ACT[a.net][0]+' 우세',ACT[a.net][1])}
         ${a.f13 ? badge(ST[a.f13.st][0], ST[a.f13.st][1]) : ''}<span class="right src">매수 ${a.buy} · 매도 ${a.sell}</span></div>
-      <div class="nm">${esc(a.n)}${INFO[a.k]?.mc!=null?' · 시총 '+capM(INFO[a.k].mc):''}</div>${f13line(a.f13)}
+      <div class="nm">${esc(a.n)}${capTxt(INFO[a.k])}</div>${f13line(a.f13)}
       ${a.g.slice(0,5).map(evLine).join('')}${a.news.slice(0,5).map(evLine).join('')}</div>`);
   return summary() + `<p class="note">13F(최신 분기 비교) + 13G·13D 대량보유 신고 + 뉴스를 종목별로 합쳤습니다. 모건스탠리 보유 비중이 큰 섹터부터, 섹터 안에서는 시가총액 큰 순입니다.</p>`
     + tools([['all','전체'],['buy','매수 우세'],['sell','매도 우세'],['mix','혼재']]) + body;
@@ -206,7 +207,7 @@ function vSide(side){
   const chips = isBuy ? [['all','전체'],['new','신규 매수'],['add','비중 확대']] : [['all','전체'],['cut','비중 축소'],['exit','전량 매도']];
   const cards = grouped(H, h => h.c, h => `<div class="card">
       <div class="row1"><span class="tk">${label(h)}</span>${badge(ST[h.st][0], ST[h.st][1])}<span class="right"><b class="${isBuy?'up':'dn'}">${money(h.v-h.pv)}</b></span></div>
-      <div class="nm">${esc(h.n)}${h.mc!=null?' · 시총 '+capM(h.mc):''}</div>
+      <div class="nm">${esc(h.n)}${capTxt(h)}</div>
       <div class="kv"><span>주식수 <b>${shares(h.ps)} → ${shares(h.s)}</b></span><span>비중 <b>${pct(h.pw)} → ${pct(h.w)}</b></span><span>변화 <b class="${isBuy?'up':'dn'}">${pp(h.w-h.pw)}</b></span></div></div>`);
   return tools(chips)
     + `<h2>최근 2달 대량보유 신고·뉴스 (${ev.length})</h2>` + (ev.slice(0,30).map(e => `<div class="card" style="padding:4px 14px 10px">${evLine(e)}${e.tk?`<div class="nm" style="margin-top:4px">${esc(e.tk)} ${esc(e.n||'')}</div>`:''}</div>`).join('') || '<div class="empty">없음</div>')
@@ -220,7 +221,7 @@ function vHold(){
   const tot = D.f13.latest.total;
   const cards = grouped(H, h => h.c, h => `<div class="card">
       <div class="row1"><span class="tk">${label(h)}</span>${h.st!=='hold'?badge(ST[h.st][0], ST[h.st][1]):''}<span class="right"><b>${pct(h.w)}</b></span></div>
-      <div class="nm">${esc(h.n)}${h.mc!=null?' · 시총 '+capM(h.mc):''}</div>
+      <div class="nm">${esc(h.n)}${capTxt(h)}</div>
       <div class="kv"><span>평가액 <b>${money(h.v)}</b></span><span>주식수 <b>${shares(h.s)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':h.w<h.pw?'dn':''}">${pp(h.w-h.pw)}</b></span></div></div>`);
   return `<p class="note">최신 13F 기준 보유 ${D.f13.holdings.length.toLocaleString()}종목 · 합계 ${money(tot)}. 전량 매도한 종목은 빠지고, 13F 이후 새로 5% 이상 신고된 종목은 위에 추가됩니다.</p>`
     + (X.length ? `<h2>13F 이후 새로 매수 신고된 종목 (${X.length})</h2>` + X.map(x => `<div class="card"><div class="row1"><span class="tk">${label(x)}</span>${badge('신규 추가','buy')}<span class="right src">${x.d} · 13G</span></div><div class="nm">${esc(x.n)}</div><div class="kv"><span>지분 <b>${x.pct!=null?(+x.pct).toFixed(2)+'%':'-'}</b></span><a class="ext" href="${esc(x.u)}" target="_blank" rel="noopener">공시 보기</a></div></div>`).join('') : '')

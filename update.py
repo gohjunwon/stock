@@ -33,7 +33,7 @@ CUSIP_FILE = os.path.join(ROOT, "cusip_map.json")
 MS_CIK = "895421"
 WINDOW_DAYS = 60        # 화면에 합산해서 보여줄 기간(최근 2달)
 FETCH_DAYS = 150        # 13G 이전 지분율 비교용으로 조금 더 길게 받아 둠
-SCHEMA = 1
+SCHEMA = 2
 
 UA = os.environ.get("SEC_UA", "").strip() or "MS_Holdings_Tracker admin@ms-holdings-tracker.io"
 SEC = requests.Session()
@@ -245,12 +245,13 @@ def build_13f(cache):
         holdings.append({
             "c": cu, "n": x["name"], "s": round(x["s"]), "v": round(x["v"]),
             "w": round(x["v"] / ta * 100, 5), "ps": round(ps), "pv": round(pv),
-            "pw": round(pv / tb * 100, 5), "st": st,
+            "pw": round(pv / tb * 100, 5), "st": st, "cl": x["cls"][:20],
         })
     for cu, y in b["rows"].items():
         if cu not in a["rows"] and y["s"] > 0:
             exits.append({"c": cu, "n": y["name"], "s": 0, "v": 0, "w": 0, "ps": round(y["s"]),
-                          "pv": round(y["v"]), "pw": round(y["v"] / tb * 100, 5), "st": "exit"})
+                          "pv": round(y["v"]), "pw": round(y["v"] / tb * 100, 5), "st": "exit",
+                          "cl": y["cls"][:20]})
     holdings.sort(key=lambda h: -h["v"])
     exits.sort(key=lambda h: -h["pv"])
     f13 = {
@@ -558,6 +559,9 @@ TICKER_SECTOR = {"GOOGL": "커뮤니케이션", "GOOG": "커뮤니케이션", "M
                  "PYPL": "금융", "AXP": "금융", "FI": "금융", "FIS": "금융", "GPN": "금융", "AMZN": "경기소비재"}
 
 
+ADR_RE = re.compile(r"\bADR|\bADS\b|SPONSORED|DEPOSIT|\bAMERN?\s+DEP", re.I)
+
+
 def sic_to_sector(sic):
     """SEC 업종코드(SIC) → 11개 산업 분류(GICS와 비슷하게)."""
     try:
@@ -707,7 +711,13 @@ def enrich(f13, cmap):
         h["sx"] = SECTORS.index(sec)
         so = shares_out.get(cik) if cik else None
         px = (h["v"] / h["s"]) if h["s"] else ((h["pv"] / h["ps"]) if h["ps"] else 0)
-        h["mc"] = round(px * so / 1e6) if (so and px) else None     # 백만 달러
+        mc = round(px * so / 1e6) if (so and px) else None          # 백만 달러 (SEC 발행주식수 × 13F 주가)
+        if ADR_RE.search(h.get("cl") or "") or ADR_RE.search(h["n"] or ""):
+            h["adr"] = 1
+            mc = None        # 해외 주식 예탁증서(ADR)는 1주당 원주 비율을 몰라 시총을 정확히 못 구함
+        elif mc and mc > 6e6:
+            mc = None        # 6조 달러 초과는 계산 오류로 보고 버림
+        h["mc"] = mc
         if h["st"] != "exit":
             sw[sec][0] += h["w"]
             sw[sec][1] += 1
