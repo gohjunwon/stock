@@ -37,7 +37,9 @@ INST = {  # 시점 항목
     "liab": ["Liabilities"],
     "ca": ["AssetsCurrent"],
     "cl": ["LiabilitiesCurrent"],
-    "ltd": ["LongTermDebtNoncurrent", "LongTermDebt"],
+    "ltd": ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations",
+            "LongTermDebtAndFinanceLeaseObligations", "LongTermNotesPayable", "SeniorLongTermNotes",
+            "UnsecuredLongTermDebt", "LongTermDebtFairValue", "DebtInstrumentCarryingAmount"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
     "ppe": ["PropertyPlantAndEquipmentNet"],
 }
@@ -61,7 +63,7 @@ def load_fundamentals(keep_ciks):
     """주 1회 새로 받음. cik → {'rev':{년:값}, 'ni':{...}, ..., 'eq':값, ...}"""
     fd = U.load_json(FUND_FILE, {})
     meta = fd.get("_meta", {})
-    fresh = meta.get("day", "") >= (NOW - timedelta(days=7)).strftime("%Y-%m-%d")
+    fresh = meta.get("day", "") >= (NOW - timedelta(days=7)).strftime("%Y-%m-%d") and meta.get("v") == 2
     if fresh and fd.get("d"):
         return fd["d"], meta
     y = NOW.year
@@ -98,7 +100,7 @@ def load_fundamentals(keep_ciks):
         for cik, v in frame("EarningsPerShareDiluted", f"CY{yr}", "USD-per-shares").items():
             if cik in keep_ciks:
                 data.setdefault(cik, {}).setdefault("eps", {})[str(yr)] = v
-    meta = {"day": NOW.strftime("%Y-%m-%d"), "years": years, "inst": periods}
+    meta = {"day": NOW.strftime("%Y-%m-%d"), "years": years, "inst": periods, "v": 2}
     U.save_json(FUND_FILE, {"_meta": meta, "d": data})
     U.log(f"대가: SEC 재무 {len(data)}개 회사 ({time.time() - t0:.0f}초)")
     return data, meta
@@ -302,6 +304,7 @@ def build(f13, sector_names, cache=None):
         cfo = (f.get("cfo") or {}).get(str(years[-1]))
         capex = (f.get("capex") or {}).get(str(years[-1])) or 0
         fcf = (cfo - capex) if cfo is not None else None
+        ltd_known = f.get("ltd") is not None
         ltd, cash = f.get("ltd") or 0, f.get("cash") or 0
         ca, cl, liab, ppe = f.get("ca"), f.get("cl"), f.get("liab"), f.get("ppe")
         fin = r["sec"] in FIN_SECTORS
@@ -313,7 +316,7 @@ def build(f13, sector_names, cache=None):
             "pe": mc / ni_last if ni_last > 0 else None,
             "pb": mc / eq if eq > 0 else None,
             "de": (liab / eq) if (liab is not None and eq > 0) else None,
-            "debt_ni": ltd / ni_last if ni_last > 0 else None,
+            "debt_ni": (ltd / ni_last if ni_last > 0 else None) if ltd_known else None,
             "cr": (ca / cl) if (ca and cl) else None,
             "ncav_ok": (ca - cl - ltd) >= 0 if (ca is not None and cl is not None) else None,
             "rg1": (rev[-1] / rev[-2] - 1) if (rev[-2] and rev[-2] > 0) else None,
@@ -322,7 +325,7 @@ def build(f13, sector_names, cache=None):
             "eg1": (ni[-1] / ni[-2] - 1) if (ni[-2] and ni[-2] > 0) else None,
             "steady": len(pos_years) >= 3 and all(x > 0 for x in pos_years),
             "ey": oi_last / (mc + ltd - cash) if (oi_last is not None and mc + ltd - cash > 0) else None,
-            "netcash": (cash - ltd) / mc,
+            "netcash": (cash - ltd) / mc if ltd_known else None,
             "r6": pr.get("r6"), "r12": pr.get("r12"), "r3": pr.get("r3"),
             "above200": (pr["p"] > pr["ma200"]) if pr.get("p") and pr.get("ma200") else None,
             "graham": math.sqrt(22.5 * ni_last * eq) / mc if (ni_last > 0 and eq > 0) else None,
@@ -367,11 +370,11 @@ def build(f13, sector_names, cache=None):
         # 버핏
         if m["steady"] and m["roe"] is not None and m["roe"] > 0:
             sc = 25 * p_roe[i] + 15 * p_om[i] + 15 * p_debt[i] + 20 * p_fcfy[i] + 15 * p_eg3[i] + 10 * p_mc[i]
-            ok = [m["roe"] >= 0.15, (m["debt_ni"] or 0) <= 4, (m["fcfy"] or 0) > 0]
+            ok = [m["roe"] >= 0.15, m["debt_ni"] is not None and m["debt_ni"] <= 4, (m["fcfy"] or 0) > 0]
             S["b"] = round(sc * (0.7 + 0.1 * sum(ok)), 1)
             why["b"] = f"ROE {m['roe']*100:.0f}%" + (f" · 영업이익률 {m['om']*100:.0f}%" if m["om"] is not None else "") + \
                 (f" · 잉여현금 수익률 {m['fcfy']*100:.1f}%" if m["fcfy"] is not None else "") + \
-                (f" · 장기부채 = 이익 {m['debt_ni']:.1f}년치" if m["debt_ni"] is not None else "")
+                (f" · 장기부채 = 이익 {m['debt_ni']:.1f}년치" if m["debt_ni"] is not None else " · 장기부채 자료 없음")
         # 그레이엄
         if m["steady"] and m["pe"]:
             checks = [m["pe"] <= 15, (m["pb"] or 99) <= 1.5 or (m["pe"] * (m["pb"] or 99)) <= 22.5,
@@ -386,7 +389,7 @@ def build(f13, sector_names, cache=None):
             sweet = 1.0 if 0.10 <= m["eg3"] <= 0.30 else 0.5
             S["l"] = round(45 * p_peg[i] + 20 * sweet + 20 * p_de[i] + 15 * p_nc[i], 1)
             why["l"] = (f"PEG {m['peg']:.2f}" if m["peg"] else "PEG -") + f" (PER {m['pe']:.0f} ÷ 이익성장 {m['eg3']*100:.0f}%)" + \
-                (" · 순현금" if m["netcash"] > 0 else "")
+                (" · 순현금" if (m["netcash"] or 0) > 0 else "")
         # 그린블랫
         if not fin and m["ey"] is not None and m["roc"] is not None and m["ey"] > 0:
             S["gr"] = round(50 * p_ey[i] + 50 * p_roc[i], 1)
