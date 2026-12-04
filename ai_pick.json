@@ -1,373 +1,397 @@
 {
  "status": "ok",
  "day": "2026-12-05",
- "asOf": "2026-12-04 21:07 UTC",
+ "asOf": "2026-12-04 21:48 UTC",
  "model": "Claude (구독)",
- "searches": 11,
+ "searches": 16,
  "pool": [
-  "ADBE",
-  "ADSK",
-  "AMD",
-  "ARW",
-  "CRDO",
-  "DELL",
-  "DINO",
-  "EOG",
-  "EXPE",
-  "FTNT",
-  "HIG",
-  "INSW",
-  "KYMR",
-  "MPC",
-  "NVDA",
-  "PGR",
+  "AAPL",
+  "AXP",
+  "CB",
+  "CDW",
+  "CVX",
+  "DAL",
+  "GOOGL",
+  "HUM",
+  "KO",
+  "LLY",
+  "MCO",
+  "MKSI",
+  "NTRA",
+  "NUE",
+  "PLTR",
   "STX",
-  "TER",
-  "TPR"
+  "TTMI",
+  "U"
  ],
  "top": [
   {
-   "tk": "ADSK",
-   "score": 70.0,
-   "rs": 36.0,
-   "inv": 60.0,
-   "eps": "2027 회계연도 EPS $12.70~12.76 (회사 가이던스 상향)",
-   "rev": "3분기 +17%",
-   "up": "+25% (평균 목표가 $319, 11/24 기준)",
-   "upn": 25.0,
-   "why": "3분기 매출이 17% 늘었고 회사가 올해 매출·이익 전망을 올렸습니다. 갱신율이 높은 구독형 사업이라 실적이 안정적입니다.",
-   "risk": "지금 큰 위험은 작지만, 앞으로 인식될 계약 잔고(RPO) 증가율이 3%로 낮아졌고 달러 강세가 부담입니다.",
-   "src": [
-    "https://www.benzinga.com/node/63637925",
-    "https://www.panabee.com/news/autodesk-earnings-q3-2027",
-    "https://swingtradebot.com/news-articles/23200146-wall-street-analysts-predict-2506-upside"
-   ],
-   "n": "AUTODESK INC",
-   "sec": "정보기술",
-   "mc": 43472,
-   "who": [
-    "버핏"
-   ],
-   "S": {
-    "b": 77.5,
-    "g": 20.9,
-    "l": 69.2,
-    "gr": 75.1,
-    "d": 42.5
-   },
-   "ld": {
-    "q": "2026Q3",
-    "q_rev": 0.1657,
-    "q_ni": 0.6414,
-    "q_oi": 0.1723,
-    "q_rev_prev": 0.1605,
-    "dr": 0.1208,
-    "ar": 0.165,
-    "om": 0.2621,
-    "cfo_ni": 2.18
-   },
-   "px": {
-    "b": 209.0,
-    "now": null,
-    "chg": null
-   }
-  },
-  {
-   "tk": "DELL",
-   "score": 90.0,
-   "rs": 38.0,
-   "inv": 48.0,
-   "eps": "2027 회계연도 EPS +188% ($29.68, 회사 가이던스), 다음 해도 수주잔고로 증가 예상",
-   "rev": "+78% (가이던스 $202B)",
-   "up": "평균 확인 못 함 · 개별 목표가 $325~$580 (11/25 종가 $297 대비 +9%~+95%)",
-   "upn": null,
-   "why": "AI 서버 수주잔고 $132.3B가 올해 AI 서버 매출 전망보다 커서 다음 1년 매출이 상당 부분 이미 확보돼 있습니다.",
-   "risk": "PC 부진, 낮은 AI 서버 이익률, 부품 부족 가능성이 있고 실적 발표 뒤 목표가를 내린 증권사가 많았습니다.",
-   "src": [
-    "https://www.sec.gov/Archives/edgar/data/0001571996/000157199626000050/exhibit991earnings8kq3fy27.htm",
-    "https://stocktwits.com/news-articles/markets/equity/dell-stock-gets-slew-of-price-target-cuts-after-very-strong-quarter-on-ai-buildout-worries/cNbHiwbR9mg",
-    "https://www.marketbeat.com/instant-alerts/price-dell-technologies-nyse-dell-shares-up-57-still-a-buy-2026-11-27"
-   ],
-   "n": "DELL TECHNOLOGIES INC",
-   "sec": "정보기술",
-   "mc": 344288,
-   "who": [
-    "드러켄밀러"
-   ],
-   "S": {
-    "g": 29.0,
-    "gr": 66.7,
-    "d": 96.0
-   },
-   "ld": {
-    "q": "2026Q2",
-    "q_rev": 0.5775,
-    "q_ni": 2.5507,
-    "q_oi": 2.0372,
-    "q_rev_prev": 0.8754,
-    "om": 0.0943,
-    "cfo_ni": 1.88
-   },
-   "px": {
-    "b": 537.95,
-    "now": null,
-    "chg": null
-   }
-  },
-  {
-   "tk": "TPR",
-   "score": 72.0,
-   "rs": 40.0,
-   "inv": 70.2,
-   "eps": "2027 회계연도 EPS $8.25~8.35 (가이던스 상향), 1분기 EPS +32%",
-   "rev": "+6~7% (가이던스, 고정환율)",
-   "up": "+32% (평균 목표가 $163, 11/20 기준)",
-   "upn": 32.0,
-   "why": "코치 매출이 16% 늘고 이익률이 개선돼 회사가 올해 이익 전망을 올렸습니다. 주주환원도 연 $2.0B로 늘렸습니다.",
-   "risk": "케이트 스페이드 매출이 10% 줄었고, 소비 경기·관세에 따라 실적이 흔들릴 수 있습니다.",
-   "src": [
-    "https://zacks.com/stock/news/3025811/tpr-q1-earnings-beat-estimate-on-coach-gains-fy27-outlook-raised",
-    "https://swingtradebot.com/news-articles/23192558-wall-street-analysts-see-3198-upside"
-   ],
-   "n": "TAPESTRY INC",
-   "sec": "경기소비재",
-   "mc": 22607,
-   "who": [
-    "버핏"
-   ],
-   "S": {
-    "b": 82.8,
-    "g": 30.4,
-    "l": 58.4,
-    "gr": 88.5,
-    "d": 57.6
-   },
-   "ld": {
-    "q": "2026Q3",
-    "q_rev": 0.1109,
-    "q_ni": 0.3091,
-    "q_oi": 0.2927,
-    "dr": -0.0928,
-    "inv": 0.0357,
-    "ar": 0.1848,
-    "om": 0.2504,
-    "cfo_ni": 1.29
-   },
-   "px": {
-    "b": 115.04,
-    "now": null,
-    "chg": null
-   }
-  },
-  {
-   "tk": "ADBE",
-   "score": 62.0,
-   "rs": 40.0,
-   "inv": 59.2,
-   "eps": "약 +12% (2027 회계연도 컨센서스 EPS $27.41)",
-   "rev": "약 +9%",
-   "up": "+14% (평균 목표가 $267, 12/1 기준)",
-   "upn": 14.0,
-   "why": "6분기 연속 예상보다 좋은 실적을 냈고 2027 회계연도 이익이 약 12% 늘 것으로 예상됩니다. 예상 이익 대비 주가 배수가 낮습니다.",
-   "risk": "AI가 디자인 소프트웨어 수요를 대신할 수 있다는 걱정이 크고, 다음 주 4분기 실적 발표에서 가이던스가 약하면 주가가 흔들릴 수 있습니다.",
-   "src": [
-    "https://247wallst.com/investing/2026/12/01/price-prediction-my-adobe-price-target-after-its-150-ai-growth-milestone/"
-   ],
-   "n": "ADOBE INC",
-   "sec": "정보기술",
-   "mc": 93385,
-   "who": [
-    "버핏"
-   ],
-   "S": {
-    "b": 86.2,
-    "g": 42.0,
-    "l": 72.9,
-    "gr": 93.9,
-    "d": 32.1
-   },
-   "ld": {
-    "q": "2026Q3",
-    "q_rev": 0.1289,
-    "q_ni": 0.031,
-    "q_oi": 0.0833,
-    "q_rev_prev": 0.1269,
-    "rpo": 0.0841,
-    "dr": 0.1026,
-    "ar": -0.0057,
-    "om": 0.357,
-    "cfo_ni": 1.41
-   },
-   "px": {
-    "b": 239.94,
-    "now": null,
-    "chg": null
-   }
-  },
-  {
-   "tk": "AMD",
-   "score": 92.0,
-   "rs": 42.0,
-   "inv": 73.6,
-   "eps": "약 +100% 이상 (2027년 컨센서스 EPS 약 $15.6~17.6)",
-   "rev": "+80% 이상 (2027년 회사 전망·컨센서스)",
-   "up": "평균 목표가 약 $650 (54명, 11/25 기준) · 기준 주가 자료가 엇갈려 상승률은 계산 안 함",
-   "upn": null,
-   "why": "회사가 2027년 매출 80% 이상 성장을 제시했고 MI450·Helios 출하로 데이터센터 AI 매출이 본격 늘어납니다. 11월 말 BofA 등이 목표가를 올렸습니다.",
-   "risk": "MI450·Helios 출하가 늦어지면 성장이 밀리고, 주가가 크게 올라 예상 이익 대비 배수가 높습니다.",
-   "src": [
-    "https://stockanalysis.com/stocks/amd/forecast/",
-    "https://finimize.com/content/amds-ai-push-has-wall-street-looking-up-again",
-    "https://stocktwits.com/news-articles/markets/equity/amd-earnings-checked-every-box-but-wall-street-remains-split-on-the-stock/cNGLXFjR930"
-   ],
-   "n": "ADVANCED MICRO DEVICES INC",
-   "sec": "정보기술",
-   "mc": 1003340,
-   "who": [
-    "드러켄밀러"
-   ],
-   "S": {
-    "b": 52.4,
-    "g": 43.5,
-    "l": 48.6,
-    "gr": 35.4,
-    "d": 94.8
-   },
-   "ld": {
-    "q": "2026Q3",
-    "q_rev": 0.4468,
-    "q_ni": 0.9533,
-    "q_oi": 1.2299,
-    "q_rev_prev": 0.5011,
-    "rpo": -0.1183,
-    "inv": 0.5675,
-    "ar": 0.4851,
-    "om": 0.1772,
-    "cfo_ni": 1.78
-   },
-   "px": {
-    "b": 611.76,
-    "now": null,
-    "chg": null
-   }
-  },
-  {
-   "tk": "FTNT",
-   "score": 66.0,
-   "rs": 45.0,
-   "inv": 81.8,
-   "eps": "2026년 EPS $3.54~3.58, 2027년은 매출 성장 약 11%로 둔화 예상",
-   "rev": "2026년 +20% → 2027년 약 +11%(컨센서스)",
+   "tk": "KO",
+   "score": 58.0,
+   "rs": 22.0,
+   "inv": 62.4,
+   "eps": "+5.7% (FY2027 컨센서스 EPS $3.53, FY2026 $3.34)",
+   "rev": "-3.2% (FY2027 컨센서스)",
    "up": null,
    "upn": null,
-   "why": "청구액이 29% 늘었고 회사는 2027년에도 시장보다 빠른 성장을 예상합니다.",
-   "risk": "제품 성장 둔화와 서비스 매출 전망 하향으로 실적 발표 뒤 주가가 20% 넘게 떨어졌고 목표가 하향이 이어졌습니다.",
+   "why": "이익이 해마다 꾸준히 느는 필수소비재로, 내년 EPS도 약 6% 늘 것으로 예상됩니다. 최근 분기 매출 7%, 순이익 8% 증가했습니다.",
+   "risk": "드러난 큰 위험은 없습니다. 매출 컨센서스가 소폭 감소이고 주가 배수(PER 25)가 높은 편이며, 최근 1달 안의 평균 목표가는 확인하지 못했습니다.",
    "src": [
-    "https://www.tikr.com/blog/fortinet-sinks-20-despite-q3-beat-and-raise-as-bofa-flags-disappointing-slowdown",
-    "https://finimize.com/content/fortinets-ai-tailwinds-couldnt-save-a-slower-q3"
+    "https://stockanalysis.com/stocks/ko/forecast/"
    ],
-   "n": "FORTINET INC",
-   "sec": "정보기술",
-   "mc": 131337,
+   "n": "COCA COLA CO",
+   "sec": "필수소비재",
+   "mc": 370308,
    "who": [
     "버핏"
    ],
    "S": {
-    "b": 78.4,
-    "g": 29.0,
-    "l": 47.6,
-    "gr": 53.4,
-    "d": 85.1
+    "b": 66.7,
+    "g": 22.3,
+    "l": 55.1,
+    "gr": 68.3,
+    "d": 58.0
    },
    "ld": {
     "q": "2026Q3",
-    "q_rev": 0.2049,
-    "q_ni": 0.341,
-    "q_oi": 0.2869,
-    "q_rev_prev": 0.2564,
-    "rpo": 0.1875,
-    "dr": 0.1446,
-    "inv": 0.3858,
-    "ar": 0.2505,
-    "om": 0.3298,
-    "cfo_ni": 1.4
+    "q_rev": 0.0743,
+    "q_ni": 0.0847,
+    "q_oi": 0.1213,
+    "q_rev_prev": 0.0674,
+    "inv": -0.0816,
+    "ar": -0.095,
+    "om": 0.3004,
+    "cfo_ni": 0.57
    },
    "px": {
-    "b": 178.76,
+    "b": 86.08,
     "now": null,
     "chg": null
    }
   },
   {
-   "tk": "NVDA",
-   "score": 88.0,
-   "rs": 45.0,
-   "inv": 79.3,
-   "eps": "약 +65% (2028 회계연도 컨센서스 약 $15.5)",
-   "rev": "약 +75% (2028 회계연도 회사 전망)",
-   "up": "+66% (평균 목표가 $254, 11/23 기준)",
-   "upn": 66.0,
-   "why": "회사가 다음 회계연도 매출 성장 전망을 75%로 올렸고, 베라 루빈 첫 분기 매출이 약 $20B였습니다.",
-   "risk": "젠슨 황 CEO 사임 뒤 임시 CEO 체제라 경영 공백이 있고, 고객 쏠림·수출 규제가 부담입니다.",
+   "tk": "CB",
+   "score": 45.0,
+   "rs": 25.0,
+   "inv": 57.8,
+   "eps": "+1.2% (FY2027 컨센서스 EPS $29.47, FY2026 $29.11)",
+   "rev": "+4.2% (FY2027 컨센서스)",
+   "up": "+1% (평균 목표가 $375.61, 11/20 기준 주가 $371.63)",
+   "upn": 1.0,
+   "why": "PER 11배의 우량 보험사로 이익이 높은 수준에서 유지되고, 내년에도 이익이 소폭 늘 것으로 예상됩니다.",
+   "risk": "재무 위험은 낮지만 대형 재해 손실과 보험료 인상 둔화로 이익 성장이 거의 멈출 수 있습니다.",
    "src": [
-    "https://247wallst.com/investing/2026/11/23/this-is-the-number-that-could-change-nvidia-stocks-outlook-for-2027-2/",
-    "https://www.zacks.com/stock/news/3031586/nvidia-q3-earnings-beat-on-data-center-demand-rubin-ramp-up",
-    "https://investor.nvidia.com/news/press-release-details/2026/NVIDIA-Announces-CEO-Transition/"
+    "https://stockanalysis.com/stocks/cb/forecast/"
    ],
-   "n": "NVIDIA CORPORATION",
-   "sec": "정보기술",
-   "mc": 5503958,
+   "n": "CHUBB LIMITED",
+   "sec": "금융",
+   "mc": 124271,
    "who": [
     "버핏"
    ],
    "S": {
-    "b": 83.2,
-    "g": 45.1,
-    "gr": 62.7,
-    "d": 75.5
+    "b": 68.1,
+    "g": 94.9,
+    "l": 64.7,
+    "d": 47.6
+   },
+   "ld": {
+    "q": "2026Q3",
+    "q_rev": 0.0029,
+    "q_ni": 0.0154,
+    "q_rev_prev": 0.0661,
+    "dr": 0.4539,
+    "cfo_ni": 1.24
+   },
+   "px": {
+    "b": 325.25,
+    "now": null,
+    "chg": null
+   }
+  },
+  {
+   "tk": "MCO",
+   "score": 62.0,
+   "rs": 28.0,
+   "inv": 53.9,
+   "eps": "+11.2% (FY2027 컨센서스 EPS $18.68, FY2026 $16.80)",
+   "rev": "+6.7% (FY2027 컨센서스)",
+   "up": null,
+   "upn": null,
+   "why": "영업이익률 45%의 신용평가 사업으로 내년 EPS가 약 11% 늘 것으로 예상됩니다. 현금이 이익보다 많이 들어옵니다.",
+   "risk": "채권 발행이 줄면 평가 수입이 흔들릴 수 있고, 최근 분기 매출 증가가 1%로 둔화됐습니다. 최근 1달 안의 평균 목표가는 확인하지 못했습니다.",
+   "src": [
+    "https://stockanalysis.com/stocks/mco/forecast/"
+   ],
+   "n": "MOODYS CORP",
+   "sec": "산업재",
+   "mc": 78292,
+   "who": [
+    "버핏"
+   ],
+   "S": {
+    "b": 73.9,
+    "g": 19.9,
+    "l": 55.4,
+    "gr": 75.6,
+    "d": 33.8
+   },
+   "ld": {
+    "q": "2026Q3",
+    "q_rev": 0.008,
+    "q_ni": 0.1362,
+    "q_oi": -0.012,
+    "q_rev_prev": 0.1512,
+    "dr": 0.0196,
+    "ar": 0.0316,
+    "om": 0.4457,
+    "cfo_ni": 1.18
+   },
+   "px": {
+    "b": 454.13,
+    "now": null,
+    "chg": null
+   }
+  },
+  {
+   "tk": "AXP",
+   "score": 65.0,
+   "rs": 33.0,
+   "inv": 48.3,
+   "eps": "+13.6% (FY2027 컨센서스 EPS $20.16, FY2026 $17.75)",
+   "rev": "+9.0% (FY2027 컨센서스)",
+   "up": "+20% (평균 목표가 약 $370, 11/8 기준 · 12/4 주가 $309 대비)",
+   "upn": 20.0,
+   "why": "카드 개편 효과로 최근 분기 순이익이 28% 늘었고, 내년 EPS도 두 자릿수 증가가 예상됩니다.",
+   "risk": "소비 둔화 시 연체·대손이 늘 수 있고, 감독당국 제재(동의명령)와 약 5% 인력 감축 구조조정이 진행 중입니다.",
+   "src": [
+    "https://stockanalysis.com/stocks/axp/forecast",
+    "https://tickeron.com/blogs/american-express-axp-15-upside-to-370-analyst-target-in-view-31783/"
+   ],
+   "n": "AMERICAN EXPRESS CO",
+   "sec": "금융",
+   "mc": 203915,
+   "who": [
+    "버핏"
+   ],
+   "S": {
+    "b": 59.0,
+    "g": 34.8,
+    "l": 53.4,
+    "d": 37.6
+   },
+   "ld": {
+    "q": "2026Q3",
+    "q_rev": 0.0784,
+    "q_ni": 0.2791,
+    "q_rev_prev": 0.0863,
+    "cfo_ni": 1.7
+   },
+   "px": {
+    "b": 304.1,
+    "now": null,
+    "chg": null
+   }
+  },
+  {
+   "tk": "AAPL",
+   "score": 55.0,
+   "rs": 36.0,
+   "inv": 71.5,
+   "eps": "+4.9% (FY2027 컨센서스 EPS $9.42), FY2028은 +12% ($10.57)",
+   "rev": "+8.1% (FY2028 컨센서스)",
+   "up": "-4% (평균 목표가 $345.63, 11/27 기준 주가 $358.54)",
+   "upn": -4.0,
+   "why": "최근 분기 매출 16%, 순이익 27% 늘었고 이익은 계속 늘 것으로 예상됩니다. 두 투자자 점수가 모두 높습니다.",
+   "risk": "주가가 이미 평균 목표가보다 높고 PER이 39배로 비쌉니다. 서비스 성장 둔화와 부품 원가 상승에 따른 이익률 압박이 거론됩니다.",
+   "src": [
+    "https://stockanalysis.com/stocks/aapl/forecast/",
+    "https://stocktwits.com/news-articles/markets/equity/apple-2027-growth-outlook-faces-scrutiny-analysts-see-i-phone-upside-flag-services-slowdown-and-margin-risks/cNGXBwIR9dP"
+   ],
+   "n": "APPLE INC",
+   "sec": "정보기술",
+   "mc": 4839507,
+   "who": [
+    "버핏"
+   ],
+   "S": {
+    "b": 76.3,
+    "g": 17.6,
+    "l": 38.5,
+    "gr": 68.3,
+    "d": 66.7
    },
    "ld": {
     "q": "2026Q2",
-    "q_rev": 1.0585,
-    "q_ni": 1.259,
-    "q_oi": 1.241,
-    "q_rev_prev": 0.8523,
-    "om": 0.6521,
-    "cfo_ni": 0.86
+    "q_rev": 0.1636,
+    "q_ni": 0.2712,
+    "q_oi": 0.2657,
+    "q_rev_prev": 0.166,
+    "dr": 0.0803,
+    "inv": 1.543,
+    "ar": 0.1016,
+    "om": 0.3282,
+    "cfo_ni": 1.0
    },
    "px": {
-    "b": 228.38,
+    "b": 333.02,
+    "now": null,
+    "chg": null
+   }
+  },
+  {
+   "tk": "LLY",
+   "score": 85.0,
+   "rs": 38.0,
+   "inv": 65.8,
+   "eps": "+43% (FY2027 컨센서스 EPS $50.80, FY2026 $35.47)",
+   "rev": "+16% (FY2027 컨센서스)",
+   "up": "+2% (평균 목표가 $1,469, 11/16 기준 주가 $1,444)",
+   "upn": 2.0,
+   "why": "비만·당뇨 치료제 수요로 최근 분기 매출이 39% 늘었고, 내년 EPS가 40% 넘게 늘 것으로 예상됩니다.",
+   "risk": "PER 39배로 기대가 이미 주가에 많이 반영됐고, 약가 인하 압박과 경쟁 약 출시가 앞으로의 위험입니다.",
+   "src": [
+    "https://stockanalysis.com/stocks/lly/forecast",
+    "https://247wallst.com/investing/2026/11/27/prediction-eli-lillys-92-billion-revenue-outlook-could-be-just-the-beginning/"
+   ],
+   "n": "Eli Lilly & Co",
+   "sec": "헬스케어",
+   "mc": 1088541,
+   "who": [
+    "버핏"
+   ],
+   "S": {
+    "b": 71.8,
+    "g": 18.3,
+    "l": 57.2,
+    "d": 59.7
+   },
+   "ld": {
+    "q": "2026Q3",
+    "q_rev": 0.3861,
+    "q_ni": 0.1555,
+    "q_rev_prev": 0.4767,
+    "inv": 0.4937,
+    "ar": 0.3714,
+    "cfo_ni": 0.81
+   },
+   "px": {
+    "b": 1157.11,
+    "now": null,
+    "chg": null
+   }
+  },
+  {
+   "tk": "NUE",
+   "score": 50.0,
+   "rs": 46.0,
+   "inv": 62.2,
+   "eps": "+7.5% (FY2027 컨센서스 EPS $20.95, FY2026 $19.49)",
+   "rev": "+2.6% (FY2027 컨센서스)",
+   "up": null,
+   "upn": null,
+   "why": "최근 분기 순이익이 117% 늘었고 수주·선수금 증가와 현금 창출이 좋아 내년 이익도 소폭 늘 것으로 예상됩니다.",
+   "risk": "철강 가격에 크게 흔들리는 경기 민감 사업이고, 관세 등 정책 변화와 건설 수요 둔화가 위험입니다. 최근 1달 안의 평균 목표가는 확인하지 못했습니다.",
+   "src": [
+    "https://stockanalysis.com/stocks/nue/forecast/"
+   ],
+   "n": "NUCOR CORP",
+   "sec": "소재",
+   "mc": 52581,
+   "who": [
+    "드러켄밀러"
+   ],
+   "S": {
+    "b": 39.7,
+    "g": 65.3,
+    "d": 84.8
+   },
+   "ld": {
+    "q": "2026Q3",
+    "q_rev": 0.3202,
+    "q_ni": 1.173,
+    "q_rev_prev": 0.2295,
+    "dr": 0.6869,
+    "inv": 0.1163,
+    "ar": 0.3066,
+    "cfo_ni": 1.85
+   },
+   "px": {
+    "b": 233.75,
+    "now": null,
+    "chg": null
+   }
+  },
+  {
+   "tk": "MKSI",
+   "score": 75.0,
+   "rs": 46.0,
+   "inv": 34.4,
+   "eps": "+33% (2027년 컨센서스 EPS $20.11, 2026년 $15.13)",
+   "rev": "+20% (FY2027 컨센서스)",
+   "up": null,
+   "upn": null,
+   "why": "반도체 장비 부품 수요로 최근 분기 매출 43%, 순이익 219% 늘었고 선수금도 72% 늘어 내년 이익이 30% 이상 늘 것으로 예상됩니다.",
+   "risk": "반도체 설비투자 주기에 민감하고 인수로 생긴 부채가 있습니다. 목표가 자료의 날짜가 확인되지 않아 상승률은 계산하지 않았습니다.",
+   "src": [
+    "https://stockanalysis.com/stocks/mksi/forecast/",
+    "https://www.wallstreetzen.com/stocks/us/nasdaq/mksi/stock-forecast"
+   ],
+   "n": "Mks Inc.",
+   "sec": "정보기술",
+   "mc": 17943,
+   "who": [
+    "드러켄밀러"
+   ],
+   "S": {
+    "l": 49.4,
+    "gr": 68.3,
+    "d": 68.7
+   },
+   "ld": {
+    "q": "2026Q3",
+    "q_rev": 0.4302,
+    "q_ni": 2.1892,
+    "q_oi": 1.3623,
+    "q_rev_prev": 0.2826,
+    "dr": 0.725,
+    "inv": 0.2441,
+    "ar": 0.4763,
+    "om": 0.1823,
+    "cfo_ni": 2.19
+   },
+   "px": {
+    "b": 265.35,
     "now": null,
     "chg": null
    }
   },
   {
    "tk": "STX",
-   "score": 90.0,
-   "rs": 46.0,
-   "inv": 79.6,
-   "eps": "약 +130~157% (2027 회계연도 컨센서스 약 $36~40)",
-   "rev": "약 +67% (2027 회계연도 컨센서스)",
-   "up": null,
-   "upn": null,
-   "why": "AI·클라우드 저장장치 수요로 가격이 오르고 있고, 다음 분기 EPS 가이던스가 직전 분기보다 높습니다.",
-   "risk": "하드디스크 가격이 꺾이거나 대형 고객 투자가 줄면 이익이 빠르게 줄 수 있습니다. 목표주가 자료는 오래됐거나 엇갈려 쓰지 않았습니다.",
+   "score": 88.0,
+   "rs": 50.0,
+   "inv": 78.3,
+   "eps": "12월 분기 EPS 가이던스 $9.20 (직전 분기 $7.68 대비 +20%)",
+   "rev": "+61% (FY2027 1분기 전년비), 12월 분기 매출 가이던스 $4.80B",
+   "up": "+101% (평균 목표가 $1,044.83, 11/25 기준 주가 $519.17)",
+   "upn": 101.0,
+   "why": "AI·클라우드 저장장치 수요로 가격이 오르며 매출이 61% 늘었고, 다음 분기 이익 가이던스가 더 높습니다.",
+   "risk": "하드디스크는 호황·불황이 큰 산업이고 주가가 한 달 새 25% 넘게 빠질 만큼 변동이 큽니다. 부품 원가, 전환사채 희석이 위험입니다.",
    "src": [
-    "https://stockanalysis.com/stocks/stx/forecast/",
-    "https://www.zacks.com/stock/news/2987818/can-seagate-sustain-its-strong-revenue-growth-in-fiscal-2027",
-    "https://finviz.com/news/409313/seagate-technology-reports-fiscal-first-quarter-2027-financial-results"
+    "https://www.webull.com/news/15984366857118720"
    ],
-   "n": "SEAGATE TECHNOLOGY HLDNGS PL",
+   "n": "Seagate Technology Hldngs Pl",
    "sec": "정보기술",
    "mc": 211734,
    "who": [
+    "버핏",
     "드러켄밀러"
    ],
    "S": {
-    "b": 64.3,
-    "g": 28.6,
-    "gr": 45.3,
-    "d": 94.9
+    "b": 65.0,
+    "g": 29.2,
+    "gr": 53.7,
+    "d": 91.6
    },
    "ld": {
     "q": "2026Q3",
@@ -386,96 +410,49 @@
    }
   },
   {
-   "tk": "EXPE",
-   "score": 65.0,
-   "rs": 46.0,
-   "inv": 77.7,
-   "eps": "약 +17% (2027년 컨센서스 EPS $24.53)",
-   "rev": "약 +7% (2027년 컨센서스)",
+   "tk": "TTMI",
+   "score": 80.0,
+   "rs": 54.0,
+   "inv": 35.1,
+   "eps": "+68% (FY2027 컨센서스 EPS $8.34, FY2026 $4.96)",
+   "rev": "+47% (FY2027 컨센서스)",
    "up": null,
    "upn": null,
-   "why": "올해 매출 전망을 올렸고 내년 이익도 두 자릿수로 늘 것으로 예상됩니다.",
-   "risk": "4분기 가이던스가 약해 성장 둔화가 일시적인지 확인이 필요하고, 여행 경기에 민감합니다.",
+   "why": "AI 데이터센터·방산용 기판 수요로 최근 분기 매출·순이익이 60% 늘었고 내년 이익이 크게 늘 것으로 예상됩니다.",
+   "risk": "AI 고객 쏠림과 설비 증설 실행 위험이 있고, 재고·매출채권이 매출보다 빨리 늘었습니다. 최근 1달 안의 평균 목표가는 확인하지 못했습니다.",
    "src": [
-    "https://stockanalysis.com/stocks/expe/forecast/",
-    "https://www.tikr.com/blog/expedia-sinks-12-as-soft-q4-outlook-overshadows-a-beat-and-raise-jpmorgan-sees-transitory-slowdown"
+    "https://stockanalysis.com/stocks/ttmi/forecast/"
    ],
-   "n": "EXPEDIA GROUP INC",
-   "sec": "산업재",
-   "mc": 29792,
-   "who": [
-    "버핏"
-   ],
-   "S": {
-    "b": 81.8,
-    "g": 35.1,
-    "gr": 89.3,
-    "d": 73.6
-   },
-   "ld": {
-    "q": "2026Q3",
-    "q_rev": 0.1192,
-    "q_ni": 0.074,
-    "q_oi": 0.2799,
-    "q_rev_prev": 0.1397,
-    "dr": 0.0122,
-    "ar": 0.23,
-    "om": 0.1724,
-    "cfo_ni": 2.98
-   },
-   "px": {
-    "b": 263.36,
-    "now": null,
-    "chg": null
-   }
-  },
-  {
-   "tk": "TER",
-   "score": 77.0,
-   "rs": 50.0,
-   "inv": 78.2,
-   "eps": "약 +26% (2027년 컨센서스 EPS $11.90)",
-   "rev": "약 +24% (2027년 컨센서스)",
-   "up": null,
-   "upn": null,
-   "why": "매출의 60% 이상이 AI 관련이고 메모리·시스템 테스트가 기록을 세웠으며, 2027년에도 이익이 20%대 늘 것으로 예상됩니다.",
-   "risk": "분기 EPS 가이던스가 줄고 이익률이 낮아지는 중이며, 대형 고객 도입 시점이 늦어질 수 있습니다.",
-   "src": [
-    "https://stockanalysis.com/stocks/ter/forecast/",
-    "https://finviz.com/news/410194/teradyne-beats-on-ai-breadth-but-shrinking-margins-and-later-hyperscaler-ramps-complicate-the-setup"
-   ],
-   "n": "TERADYNE INC",
+   "n": "Ttm Technologies Inc",
    "sec": "정보기술",
-   "mc": 62592,
+   "mc": 12944,
    "who": [
     "드러켄밀러"
    ],
    "S": {
-    "b": 57.9,
-    "g": 44.7,
-    "l": 62.0,
-    "gr": 55.9,
-    "d": 98.6
+    "l": 48.6,
+    "gr": 45.1,
+    "d": 70.3
    },
    "ld": {
     "q": "2026Q3",
-    "q_rev": 0.6978,
-    "q_ni": 1.8639,
-    "q_oi": 1.7664,
-    "q_rev_prev": 1.039,
-    "rpo": -0.9248,
-    "inv": 0.5678,
-    "ar": 0.8707,
-    "om": 0.3211,
-    "cfo_ni": 1.22
+    "q_rev": 0.5993,
+    "q_ni": 0.5984,
+    "q_oi": 1.2565,
+    "q_rev_prev": 0.3742,
+    "dr": 0.3547,
+    "inv": 0.2828,
+    "ar": 0.6722,
+    "om": 0.1109,
+    "cfo_ni": 1.64
    },
    "px": {
-    "b": 400.91,
+    "b": 122.84,
     "now": null,
     "chg": null
    }
   }
  ],
- "method": "일시적 고점(정유·유조선·EOG), 이익 감소 예상(보험 2곳), 이익 없음(바이오), 위험 높음(크레도·애로우)을 빼고 위험도 → 두 사람 점수 → 실적 전망 순으로 정렬했으며, 1달 넘은 목표주가는 쓰지 않았습니다.",
+ "method": "위험도를 가장 먼저 보고, 그다음 버핏·드러켄밀러 점수, 향후 1년 EPS 컨센서스 순으로 골랐습니다. 2027년 EPS 컨센서스가 올해보다 낮은 알파벳(일회성 평가이익 정상화), 일시적 유가 이익의 셰브론, 이익이 줄었거나 적자인 델타·휴매나·나테라·유니티는 뺐습니다.",
  "via": "subscription"
 }
