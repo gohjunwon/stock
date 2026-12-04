@@ -198,7 +198,7 @@ async function load(fresh){
   $('#m-13f').textContent = l.period ? `최신 13F: ${l.period} 기준 · ${l.filed} 제출 · 최근 2달: ${D.windowFrom} 이후` : '';
   $('#m-load').textContent = `이 화면을 불러온 시각: ${new Date().toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
   render();
-  if(!fresh && tokGet() && ageMin((S && S.lastChecked) || D.updated) > 10) runUpdate(true);
+  if(!fresh && tokGet() && ageMin((S && S.lastChecked) || D.updated) > 2) runUpdate(true);
   else if(!fresh && !tokGet()) runMsg('');
 }
 
@@ -325,13 +325,14 @@ const pctTxt = (v, d=0) => v==null ? '-' : (v*100).toFixed(d) + '%';
 function guruCard(x, i, key){
   const ms = x.ms && x.ms!=='hold' ? badge(ST[x.ms][0], ST[x.ms][1]) : '';
   const big = key ? x.S[key] : x.t;
+  const split = !key && x.va != null ? `<div class="kv" style="margin-top:4px"><span>가치 4명 평균 <b>${Math.round(x.va)}</b></span><span>추세(드러켄밀러) <b>${Math.round(x.S.d)}</b></span>${x.fp?`<span>실적 기준 <b>${esc(x.fp)}</b></span>`:''}</div>` : (x.fp ? `<div class="kv" style="margin-top:4px"><span>실적 기준 <b>${esc(x.fp)}</b></span></div>` : '');
   const bars = `<div class="gbars">${GK.map(k => `<div class="gb">${GURU[k].s}<i><b style="width:${x.S[k]||0}%"></b></i>${x.S[k]!=null?Math.round(x.S[k]):'—'}</div>`).join('')}</div>`;
   const whys = (key ? [key] : GK.filter(k => x.why[k])).map(k => `<div><b>${GURU[k].s}</b> ${esc(x.why[k]||'평가 대상 아님')}</div>`).join('');
   return `<div class="card"><div class="row1"><span class="rank">${i+1}</span><span class="tk">${esc(x.tk)}</span>
       ${!key ? `<span class="badge b-${x.ag>=4?'buy':'mix'}">${x.ag}명 동의</span>` : ''}${ms}${yf(x.tk)}<span class="right score">${big!=null?big.toFixed(0):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
     <div class="nm">${esc(x.n)} · ${esc(x.sec)} · 시총 ${capM(x.mc)}</div>
     <div class="kv"><span>PER <b>${x.m.pe ?? '-'}</b></span><span>ROE <b>${pctTxt(x.m.roe)}</b></span><span>이익성장 <b>${pctTxt(x.m.eg3)}</b>/년</span><span>주가 <b class="${(x.m.mom||0)>0?'up':'dn'}">${x.m.mom!=null?(x.m.mom>0?'+':'')+pctTxt(x.m.mom):'-'}</b></span></div>
-    ${bars}<div class="why">${whys}</div></div>`;
+    ${split}${bars}<div class="why">${whys}</div></div>`;
 }
 function reviewBox(G){
   if(!G.prevDate) return `<div class="philo"><b>지난 선정 종목 점검</b> — 다음 갱신부터, 이번에 뽑힌 종목이 각 투자자 관점에서 아직 매수인지 매도인지 여기에 나옵니다.</div>`;
@@ -349,15 +350,15 @@ function reviewBox(G){
   }).join('');
   const nb = R.filter(r => (lk==='all'?r.all:r.v[lk]) === 'buy').length, ns = R.filter(r => (lk==='all'?r.all:r.v[lk]) === 'sell').length;
   return `<h2>지난 선정 종목 점검 · ${esc(kst(G.prevDate))} 선정분</h2>
-    <p class="note">${lk==='all'?'5인 종합':GURU[lk].n} 목록 ${R.length}종목 중 지금도 매수 ${nb} · 매도 전환 ${ns}. 기준: 60점 이상 매수, 40~60 관망, 40 미만이거나 필수 조건(흑자 지속 등)을 못 채우면 매도. 종합은 5명 중 3명 이상 의견.</p>` + rows;
+    <p class="note">${lk==='all'?'종합(가치 50%+추세 50%)':GURU[lk].n} 목록 ${R.length}종목 중 지금도 매수 ${nb} · 매도 전환 ${ns}. 기준: 60점 이상 매수, 40~60 관망, 40 미만이거나 필수 조건(흑자 지속·매출 성장 등)을 못 채우면 매도.</p>` + rows;
 }
 function vGuru(){
   const G = D.gurus;
   if(!G) return '<div class="empty">아직 계산 전입니다. [지금 갱신]을 누르면 처음 계산까지 5분쯤 걸립니다.</div>';
-  const chips = `<div class="tools"><button class="chip ${GSEL==='all'?'on':''}" data-g="all">5인 종합</button>${GK.map(k => `<button class="chip ${GSEL===k?'on':''}" data-g="${k}">${GURU[k].s}</button>`).join('')}</div>`;
+  const chips = `<div class="tools"><button class="chip ${GSEL==='all'?'on':''}" data-g="all">종합(가치+추세)</button>${GK.map(k => `<button class="chip ${GSEL===k?'on':''}" data-g="${k}">${GURU[k].s}</button>`).join('')}</div>`;
   let head, list;
   if(GSEL === 'all'){
-    head = `<div class="philo"><b>5인 종합 TOP 10</b> — 버핏·드러켄밀러·린치·그레이엄·그린블랫의 투자 원칙을 숫자 규칙으로 바꿔 각각 100점 만점으로 매긴 뒤 평균했습니다. 5명 중 4명 이상이 평가할 수 있는 종목만 순위에 넣고, 60점 이상 준 사람 수를 '동의'로 표시합니다.</div>`;
+    head = `<div class="philo"><b>종합 TOP 10 = 가치 50% + 추세 50%</b> — 가치투자 4명(버핏·그레이엄·린치·그린블랫) 점수의 평균을 절반, 추세투자자 드러켄밀러 점수를 절반으로 더했습니다. <b>싸고 좋은 회사이면서 주가 흐름도 살아 있는</b> 종목이 위로 옵니다. 매출이 줄어 드러켄밀러가 평가하지 않는 종목은 빠집니다. 60점 이상 준 사람 수를 '동의'로 표시합니다.</div>`;
     list = G.top.map((x,i) => guruCard(x, i, null)).join('');
   } else {
     const g = GURU[GSEL];
@@ -365,7 +366,7 @@ function vGuru(){
     list = (G.by[GSEL] || []).map((x,i) => guruCard(x, i, GSEL)).join('');
   }
   return chips + head + `<h2>지금 TOP 10</h2>` + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>') + reviewBox(G)
-    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 자료(${G.years[0]}~${G.years[G.years.length-1]}년) · 주가 추세는 ${G.dailyPrice ? G.dailyPrice.toLocaleString() + '개 최근 일봉, 나머지 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
+    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 분기 자료(최근 4개 분기 합계, 최신 분기 확인 ${esc(kst(G.fundChecked))}) · 주가 추세는 ${G.dailyPrice ? G.dailyPrice.toLocaleString() + '개 최근 일봉, 나머지 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
       규칙으로 흉내 낸 것이지 실제 그 투자자가 고른 종목이 아닙니다. 투자 판단은 본인 책임입니다.</p>`;
 }
 
@@ -384,7 +385,7 @@ function vInfo(){
   const errs = S && S.errors && S.errors.length ? `<div class="err">최근 수집 중 문제: ${S.errors.map(esc).join(' / ')}</div>` : '';
   const has = !!tokGet();
   return errs + `<div class="card note"><b>직접 갱신 설정</b> ${has ? '<span class="badge b-buy">설정됨</span>' : '<span class="badge b-mix">미설정</span>'}
-    <ul><li>설정하면 <b>새로고침할 때마다</b>(마지막 확인이 10분 넘었을 때) 그리고 <b>[지금 갱신]</b>을 누를 때 바로 SEC·뉴스를 다시 확인해 화면을 바꿉니다.</li>
+    <ul><li>설정하면 <b>새로고침할 때마다</b>(방금 2분 안에 확인한 경우만 건너뜀) 그리고 <b>[지금 갱신]</b>을 누를 때 바로 SEC·뉴스를 다시 확인해 화면을 바꿉니다.</li>
     <li>토큰 만들기: GitHub 로그인 → 오른쪽 위 사진 → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token<br>
       · Repository access: <b>Only select repositories → stock</b><br>· Permissions → Repository permissions → <b>Actions: Read and write</b>, <b>Contents: Read-only</b><br>· 만든 토큰(github_pat_…)을 아래에 붙여 넣기</li>
     <li>토큰은 <b>이 기기 브라우저에만</b> 저장되고 GitHub 외에는 어디에도 보내지 않습니다. 다른 기기에서는 따로 한 번 넣어야 합니다.</li></ul>

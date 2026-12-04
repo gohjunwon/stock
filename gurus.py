@@ -59,51 +59,110 @@ def frame(concept, period, unit="USD"):
         return {}
 
 
+FLOW = {  # 기간 항목: 이름 → 후보 개념(앞쪽 우선), 단위
+    "rev": (["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "RevenuesNetOfInterestExpense"], "USD"),
+    "ni": (["NetIncomeLoss"], "USD"),
+    "oi": (["OperatingIncomeLoss"], "USD"),
+    "eps": (["EarningsPerShareDiluted"], "USD-per-shares"),
+}
+ANNUAL_ONLY = {"cfo": ["NetCashProvidedByUsedInOperatingActivities"], "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"]}
+
+
+def _put(data, keep, got, path):
+    for cik, v in got.items():
+        if cik in keep:
+            d = data.setdefault(cik, {})
+            for p in path[:-1]:
+                d = d.setdefault(p, {})
+            d[path[-1]] = v
+
+
+def _fetch(concepts, period, unit="USD"):
+    got = {}
+    for c in reversed(concepts):          # 뒤 후보 → 앞 후보가 덮어씀(앞쪽 우선)
+        got.update(frame(c, period, unit))
+    return got
+
+
+def last_quarter_end():
+    """이미 끝난 가장 최근 분기 (연도, 분기)."""
+    q = (NOW.month - 1) // 3
+    return (NOW.year, q) if q > 0 else (NOW.year - 1, 4)
+
+
 def load_fundamentals(keep_ciks):
-    """주 1회 새로 받음. cik → {'rev':{년:값}, 'ni':{...}, ..., 'eq':값, ...}"""
+    """SEC 분기·연간 실적. 전체는 주 1회, 가장 최근 분기·연간·재무상태는 실행할 때마다 다시 확인합니다.
+    cik → {"A": {항목: {연도: 값}}, "Q": {항목: {"연도-분기": 값}}, 재무상태 항목: 값}"""
     fd = U.load_json(FUND_FILE, {})
     meta = fd.get("_meta", {})
-    fresh = meta.get("day", "") >= (NOW - timedelta(days=7)).strftime("%Y-%m-%d") and meta.get("v") == 2
-    if fresh and fd.get("d"):
-        return fd["d"], meta
-    y = NOW.year
-    years = [y - 4, y - 3, y - 2, y - 1]           # 완결된 최근 4개 연도 (예: 2022~2025)
-    data = {}
+    data = fd.get("d", {}) if meta.get("v") == 3 else {}
+    keep = set(keep_ciks)
     t0 = time.time()
-    for key, concepts in DUR.items():
-        for yr in years:
-            got = {}
-            for c in reversed(concepts):           # 뒤 후보 → 앞 후보가 덮어씀(앞쪽 우선)
-                got.update(frame(c, f"CY{yr}"))
-            for cik, v in got.items():
-                if cik in keep_ciks:
-                    data.setdefault(cik, {}).setdefault(key, {})[str(yr)] = v
-    # 시점 항목: 최근 분기말 → 오래된 것부터 덮어쓰기
-    q = (NOW.month - 1) // 3          # 지난 분기 번호(0이면 작년 4분기)
-    periods = []
-    yy, qq = NOW.year, q
-    for _ in range(3):
-        if qq <= 0:
-            qq += 4
-            yy -= 1
+    Y, LQ = last_quarter_end()
+    full = not data or meta.get("day", "") < (NOW - timedelta(days=7)).strftime("%Y-%m-%d") or \
+        any(c not in data for c in list(keep)[:50])
+    years = list(range(Y - 5, Y))                            # 연간: 최근 5개 연도
+    qyears = list(range(Y - 3, Y + 1)) if full else [Y]       # 분기: 최근 4개 연도의 1~3분기 (빠른 확인은 올해만)
+    ayears = years if full else [Y - 1]
+    n = 0
+    for key, (concepts, unit) in FLOW.items():
+        for yr in ayears:
+            _put(data, keep, _fetch(concepts, f"CY{yr}", unit), ["A", key, str(yr)]); n += 1
+        for yr in qyears:
+            for q in (1, 2, 3):
+                if yr == Y and q > LQ:
+                    continue
+                _put(data, keep, _fetch(concepts, f"CY{yr}Q{q}", unit), ["Q", key, f"{yr}-{q}"]); n += 1
+    for key, concepts in ANNUAL_ONLY.items():
+        for yr in (ayears[-2:] if full else ayears):
+            _put(data, keep, _fetch(concepts, f"CY{yr}"), ["A", key, str(yr)]); n += 1
+    # 재무상태(시점): 최근 3개 분기말, 오래된 것부터 덮어쓰기 (빠른 확인은 최근 1개)
+    periods, yy, qq = [], Y, LQ
+    for _ in range(3 if full else 1):
         periods.append(f"CY{yy}Q{qq}I")
         qq -= 1
+        if qq <= 0:
+            qq, yy = 4, yy - 1
     for key, concepts in INST.items():
         for p in reversed(periods):
-            got = {}
-            for c in reversed(concepts):
-                got.update(frame(c, p))
-            for cik, v in got.items():
-                if cik in keep_ciks:
-                    data.setdefault(cik, {})[key] = v
-    for yr in years:
-        for cik, v in frame("EarningsPerShareDiluted", f"CY{yr}", "USD-per-shares").items():
-            if cik in keep_ciks:
-                data.setdefault(cik, {}).setdefault("eps", {})[str(yr)] = v
-    meta = {"day": NOW.strftime("%Y-%m-%d"), "years": years, "inst": periods, "v": 2}
+            _put(data, keep, _fetch(concepts, p), [key]); n += 1
+    if full:
+        meta = {"day": NOW.strftime("%Y-%m-%d"), "v": 3}
+    meta.update({"checked": NOW.strftime("%Y-%m-%d %H:%M UTC"), "Y": Y, "LQ": LQ})
     U.save_json(FUND_FILE, {"_meta": meta, "d": data})
-    U.log(f"대가: SEC 재무 {len(data)}개 회사 ({time.time() - t0:.0f}초)")
+    U.log(f"대가: SEC 재무 {'전체' if full else '최근 분기'} 확인 {n}건, {len(data)}개 회사 ({time.time() - t0:.0f}초)")
     return data, meta
+
+
+def ttm_series(f, key, Y):
+    """최근 4개 분기 합(TTM)과 1년 전 TTM, 연간 값들. 분기 공시가 없으면 연간으로 대신.
+    반환: (현재, 1년전, 2년전 연간, 기준 라벨, 연수 보정용 분기 수)"""
+    A = (f.get("A") or {}).get(key) or {}
+    Q = (f.get("Q") or {}).get(key) or {}
+    a = lambda y: A.get(str(y))
+
+    def qsum(y, n):
+        vals = [Q.get(f"{y}-{k}") for k in range(1, n + 1)]
+        return None if any(v is None for v in vals) else sum(vals)
+
+    def ttm(y, n):
+        if n == 4:
+            return a(y)
+        base, qa, qb = a(y - 1), qsum(y, n), qsum(y - 1, n)
+        return None if None in (base, qa, qb) else base + qa - qb
+    for y, n in ((Y, 3), (Y, 2), (Y, 1), (Y - 1, 4), (Y - 1, 3), (Y - 1, 2), (Y - 1, 1), (Y - 2, 4)):
+        cur = ttm(y, n)
+        if cur is None:
+            continue
+        prev = ttm(y - 1, n)
+        lab = f"{y}년 {n}분기까지 4개 분기" if n < 4 else f"{y}년 연간"
+        return cur, prev, y, n, lab
+    return None, None, None, None, None
+
+
+def annual_list(f, key, years):
+    A = (f.get("A") or {}).get(key) or {}
+    return [A.get(str(y)) for y in years]
 
 
 # ---------------------------------------------------------------- 주가 (Stooq 공개 CSV)
@@ -280,14 +339,18 @@ def build(f13, sector_names, cache=None):
     except Exception as e:
         U.log(f"대가: 13F 주가 이력 실패 {e}")
         qhist, qperiods = [], []
-    years = meta.get("years") or [NOW.year - 4, NOW.year - 3, NOW.year - 2, NOW.year - 1]
+    years = [meta.get("Y", NOW.year) - 4, meta.get("Y", NOW.year) - 1]
 
     items = []
     for r in rows:
         h, f = r["h"], fund.get(r["cik"], {})
-        rev, ni, oi = ser(f, "rev", years), ser(f, "ni", years), ser(f, "oi", years)
-        eps = ser(f, "eps", years)
-        ni_last, rev_last, oi_last = ni[-1], rev[-1], oi[-1]
+        Y = meta.get("Y", NOW.year)
+        rev_last, rev_prev, ry, rn, lab = ttm_series(f, "rev", Y)
+        ni_last, ni_prev, ny, nn, _ = ttm_series(f, "ni", Y)
+        oi_last, _, _, _, _ = ttm_series(f, "oi", Y)
+        eps_last, _, _, _, _ = ttm_series(f, "eps", Y)
+        ann_years = list(range(Y - 5, Y))
+        rev_a, ni_a, eps_a = annual_list(f, "rev", ann_years), annual_list(f, "ni", ann_years), annual_list(f, "eps", ann_years)
         eq = f.get("eq")
         if ni_last is None or rev_last is None or eq is None:
             continue
@@ -301,14 +364,29 @@ def build(f13, sector_names, cache=None):
             if 0.2 < ratio < 5:
                 mc *= ratio
                 price_src = "daily"
-        cfo = (f.get("cfo") or {}).get(str(years[-1]))
-        capex = (f.get("capex") or {}).get(str(years[-1])) or 0
+        cfo_a = annual_list(f, "cfo", ann_years)
+        capex_a = annual_list(f, "capex", ann_years)
+        cfo = next((x for x in reversed(cfo_a) if x is not None), None)
+        capex = next((x for x in reversed(capex_a) if x is not None), None) or 0
         fcf = (cfo - capex) if cfo is not None else None
         ltd_known = f.get("ltd") is not None
         ltd, cash = f.get("ltd") or 0, f.get("cash") or 0
         ca, cl, liab, ppe = f.get("ca"), f.get("cl"), f.get("liab"), f.get("ppe")
         fin = r["sec"] in FIN_SECTORS
-        pos_years = [x for x in ni if x is not None]
+        pos_years = [x for x in ni_a[-4:] if x is not None] + [ni_last]
+        # 3년 성장률: 3~4년 전 연간 → 최근 4개 분기(TTM), 기간은 분기 수만큼 보정
+        span_extra = (rn / 4) if (rn and rn < 4 and ry == Y) else 0
+
+        def g3(series, cur):
+            if cur is None or cur <= 0:
+                return None
+            for back, v in ((4, series[-4]), (3, series[-3])):
+                if v is not None and v > 0:
+                    yrs = (back - 1) + span_extra if ry == Y else back - 1
+                    return cagr(v, cur, yrs) if yrs > 0 else None
+            return None
+        rev_a2 = rev_a[-2] if len(rev_a) >= 2 else None    # 1년 전 성장률 계산용(2년 전 연간)
+        rev_a3 = rev_a[-3] if len(rev_a) >= 3 else None
         m = {
             "roe": ni_last / eq if eq > 0 else None,
             "om": oi_last / rev_last if (oi_last is not None and rev_last > 0) else None,
@@ -319,10 +397,10 @@ def build(f13, sector_names, cache=None):
             "debt_ni": (ltd / ni_last if ni_last > 0 else None) if ltd_known else None,
             "cr": (ca / cl) if (ca and cl) else None,
             "ncav_ok": (ca - cl - ltd) >= 0 if (ca is not None and cl is not None) else None,
-            "rg1": (rev[-1] / rev[-2] - 1) if (rev[-2] and rev[-2] > 0) else None,
-            "rg0": (rev[-2] / rev[-3] - 1) if (rev[-2] and rev[-3] and rev[-3] > 0) else None,
-            "eg3": growth3(eps) if growth3(eps) is not None else growth3(ni),
-            "eg1": (ni[-1] / ni[-2] - 1) if (ni[-2] and ni[-2] > 0) else None,
+            "rg1": (rev_last / rev_prev - 1) if (rev_prev and rev_prev > 0) else None,
+            "rg0": (rev_a2 / rev_a3 - 1) if (rev_a2 and rev_a3 and rev_a3 > 0) else None,
+            "eg3": g3(eps_a, eps_last) if g3(eps_a, eps_last) is not None else g3(ni_a, ni_last),
+            "eg1": (ni_last / ni_prev - 1) if (ni_prev and ni_prev > 0) else None,
             "steady": len(pos_years) >= 3 and all(x > 0 for x in pos_years),
             "ey": oi_last / (mc + ltd - cash) if (oi_last is not None and mc + ltd - cash > 0) else None,
             "netcash": (cash - ltd) / mc if ltd_known else None,
@@ -340,7 +418,7 @@ def build(f13, sector_names, cache=None):
             cap_base = eq + ltd - cash             # 자료가 없으면 투하자본으로 대신
         m["roc"] = oi_last / cap_base if (oi_last is not None and cap_base > 0) else None
         m["peg"] = (m["pe"] / (m["eg3"] * 100)) if (m["pe"] and m["eg3"] and m["eg3"] > 0) else None
-        items.append({"h": h, "sec": r["sec"], "fin": fin, "m": m, "mc": mc, "ps": price_src})
+        items.append({"h": h, "sec": r["sec"], "fin": fin, "m": m, "mc": mc, "ps": price_src, "fp": lab})
     if len(items) < 20:
         return None
     M = lambda k: [it["m"][k] for it in items]
@@ -410,15 +488,20 @@ def build(f13, sector_names, cache=None):
                 (" (가속)" if (m["rg0"] is not None and m["rg1"] > m["rg0"]) else "")
         it["S"], it["why"] = S, why
         vals = list(S.values())
-        # 종합: 5명 중 4명 이상이 평가할 수 있는 종목만, 빠진 사람 몫은 0점
-        it["total"] = round(sum(vals) / 5, 1) if len(vals) >= 4 else None
+        # 종합 = 가치 4명(버핏·그레이엄·린치·그린블랫) 평균 50% + 드러켄밀러(추세) 50%
+        #  · 가치 4명 중 3명 이상이 평가할 수 있고(빠진 사람은 0점), 드러켄밀러 점수가 있어야 함
+        vk = [S[k] for k in ("b", "g", "l", "gr") if k in S]
+        nvk = 3 if it["fin"] else 4          # 금융·부동산·유틸리티는 그린블랫 해당없음 → 3명 평균
+        it["val"] = round(sum(vk) / nvk, 1) if len(vk) >= nvk - 1 else None
+        it["total"] = round(it["val"] * 0.5 + S["d"] * 0.5, 1) if (it["val"] is not None and "d" in S) else None
         it["agree"] = sum(1 for v in vals if v >= 60)
 
     def pack(it, key=None):
         h, m = it["h"], it["m"]
         r = lambda x, k=3: None if x is None else round(x, k)
         return {"tk": h["tk"], "n": h["n"], "c": h["c"], "sec": it["sec"], "mc": round(it["mc"] / 1e6),
-                "S": it["S"], "why": it["why"], "t": it.get("total"), "ag": it["agree"], "ps": it["ps"],
+                "S": it["S"], "why": it["why"], "t": it.get("total"), "va": it.get("val"), "ag": it["agree"], "ps": it["ps"],
+                "fp": it.get("fp"),
                 "m": {"roe": r(m["roe"]), "pe": r(m["pe"], 1), "pb": r(m["pb"], 2), "peg": r(m["peg"], 2),
                       "eg3": r(m["eg3"]), "rg1": r(m["rg1"]), "mom": r(m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"])},
                 "ms": h.get("st"), "tv": h.get("tv", 0)}
@@ -453,12 +536,11 @@ def build(f13, sector_names, cache=None):
                 v = {}
                 for k in ("b", "d", "l", "g", "gr"):
                     v[k] = verdict(it, k)
-                buys = sum(1 for x in v.values() if x == "buy")
-                sells = sum(1 for x in v.values() if x == "sell")
                 review.append({
                     "tk": tk, "n": it["h"]["n"] if it else "", "was": was, "v": v,
-                    "S": it["S"] if it else {}, "t": it.get("total") if it else None, "rank": it.get("rank") if it else None,
-                    "all": "buy" if buys >= 3 else "sell" if sells >= 3 else "hold",
+                    "S": it["S"] if it else {}, "t": it.get("total") if it else None, "va": it.get("val") if it else None,
+                    "rank": it.get("rank") if it else None,
+                    "all": verdict_total(it),
                     "out": None if it else "분석 대상에서 빠짐(시총 50억 달러 미만·자료 없음 등)",
                 })
             review.sort(key=lambda x: (min(x["was"].values()), x["tk"]))
@@ -469,7 +551,18 @@ def build(f13, sector_names, cache=None):
             del hist[:-30]
     daily = sum(1 for it in items if it["ps"] == "daily")
     return {"asOf": NOW.strftime("%Y-%m-%d %H:%M UTC"), "universe": len(items), "dailyPrice": daily,
+            "fundChecked": meta.get("checked"), "fundFull": meta.get("day"),
             "years": years, "q13": qperiods, "top": top, "by": by, "review": review, "prevDate": prev_date}
+
+
+def verdict_total(it):
+    """종합(가치 50% + 추세 50%) 관점: 60점 이상 매수, 40~60 관망, 40 미만·평가 불가는 매도."""
+    if it is None:
+        return "na"
+    t = it.get("total")
+    if t is None:
+        return "sell"
+    return "buy" if t >= 60 else "hold" if t >= 40 else "sell"
 
 
 def verdict(it, k):
