@@ -375,12 +375,12 @@ function vAI(){
     const rl = z.rs==null ? null : z.rs < 35 ? ['위험 낮음','buy'] : z.rs <= 60 ? ['위험 보통','mix'] : ['위험 높음','sell'];
     return `<div class="card"><div class="row1"><span class="rank">${i+1}</span><span class="tk">${esc(z.tk)}</span>${yf(z.tk)}${rl?badge(rl[0]+' '+Math.round(z.rs), rl[1]==='buy'?'sell':rl[1]==='sell'?'buy':'mix'):''}<span class="right score">${z.score!=null?Math.round(z.score):'-'}<span class="src" style="margin-left:4px">전망</span></span></div>
       <div class="nm">${esc(z.n||'')} · ${esc(z.sec||'')} · 시총 ${capM(z.mc)}</div>
-      <div class="kv"><span>고른 투자자 <b>${esc((z.who||[]).join(' · '))}</b></span></div>
+      <div class="kv"><span>고른 투자자 <b>${esc((z.who||[]).join(' · '))}</b></span>${z.inv!=null?`<span>투자자 분석 점수 <b>${Math.round(z.inv)}</b></span>`:''}</div>
       <div class="kv"><span>예상 EPS 성장 <b class="up">${esc(z.eps||'확인 못 함')}</b></span><span>예상 매출 성장 <b>${esc(z.rev||'-')}</b></span>${px.chg!=null?`<span>분석 기준 이후 주가 <b class="${px.chg>0?'up':'dn'}">${px.chg>0?'+':''}${(px.chg*100).toFixed(1)}%</b></span>`:''}</div>
       <div class="why"><div><b>전망</b> ${esc(z.why)}</div><div><b>위험</b> ${esc(z.risk)}</div>${sig?`<div><b>SEC 신호</b> ${esc(sig)}</div>`:''}
       ${(z.src||[]).length?`<div><b>근거</b> ${z.src.map(u => `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener">${esc(host(u))}</a>`).join(' · ')}</div>`:''}</div></div>`;
   }).join('');
-  return err + `<div class="philo"><b>AI 실적 전망 TOP10 · 위험 낮은 순</b> — 투자 대가 5명이 고른 ${(A.pool||[]).length}개 종목 중에서 AI가 웹 검색${A.searches?`(${A.searches}회)`:''}으로 가이던스·애널리스트 예상치·최근 실적을 확인하고 SEC 선행 신호(수주잔고·선수금·분기 성장 등)와 투자자 점수를 합쳐 골랐습니다.<br><b>순서:</b> 지금 드러난 위험과 앞으로 위험이 생길 가능성을 합친 <b>위험도가 낮은 종목이 위</b>에 옵니다(0~100, 낮을수록 안전). 오른쪽 숫자는 향후 1년 실적 전망 점수입니다.${A.method?`<br><b>이번 기준:</b> ${esc(A.method)}`:''}</div>`
+  return err + `<div class="philo"><b>AI 실적 전망 TOP10 · 위험 낮은 순</b> — 투자 대가 5명이 고른 ${(A.pool||[]).length}개 종목 중에서 AI가 웹 검색${A.searches?`(${A.searches}회)`:''}으로 가이던스·애널리스트 예상치·최근 실적을 확인하고 SEC 선행 신호(수주잔고·선수금·분기 성장 등)와 투자자 점수를 합쳐 골랐습니다.<br><b>순서:</b> ① <b>위험도가 낮은 순</b>(지금 드러난 위험 + 앞으로 위험이 생길 가능성, 0~100, 낮을수록 안전) → ② 위험도가 같으면 <b>투자자 분석 점수</b>가 높은 순 → ③ 향후 1년 실적 전망 점수(오른쪽 숫자) 순입니다.${A.method?`<br><b>이번 기준:</b> ${esc(A.method)}`:''}</div>`
     + cards + `<p class="note">${esc(kst(A.asOf))} 선정 · ${esc(A.model)} · 매일 아침 자동 갱신. AI 판단은 틀릴 수 있으니 근거 링크를 직접 확인하세요. 투자 권유가 아닙니다.</p>`;
 }
 function vGuru(){
