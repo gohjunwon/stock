@@ -59,6 +59,9 @@ h2{font-size:15px;margin:18px 2px 8px}
 a.ext{color:var(--accent)}
 .sec{display:flex;align-items:baseline;gap:8px;margin:18px 2px 8px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
 .sec b{font-size:16px} .sec span{font-size:12.5px;color:var(--sub)}
+.tok{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.tok input{flex:1 1 200px;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:14px}
+.tok button{border:1px solid var(--line);background:var(--ink);color:var(--card);border-radius:10px;padding:8px 14px;font-size:14px}
 .bars{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
 .bar{display:grid;grid-template-columns:92px 1fr 56px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
 .bar i{display:block;height:9px;border-radius:5px;background:var(--accent)}
@@ -76,7 +79,8 @@ a.ext{color:var(--accent)}
     <div id="m-13f"></div>
     <div id="m-load"></div>
   </div>
-  <button onclick="location.reload()">새로고침</button>
+  <button id="btn-run">지금 갱신</button> <button onclick="location.reload()">새로고침</button>
+  <div class="meta" id="m-run" style="margin-top:8px"></div>
 </header>
 <nav id="tabs">
   <button data-t="agg" class="on">최근 2달 합산</button>
@@ -109,12 +113,66 @@ const badge = (t,c) => `<span class="badge b-${c}">${esc(t)}</span>`;
 const label = h => esc(h.tk || h.n?.slice(0,12) || h.c);
 function match(...xs){ if(!Q) return true; const q=Q.toLowerCase(); return xs.some(x => String(x||'').toLowerCase().includes(q)); }
 
-async function load(){
+// ---------- 직접 갱신 ----------
+const REPO = 'gohjunwon/stock', WF = 'update.yml';
+const tokGet = () => { try { return localStorage.getItem('ms_gh_token') || ''; } catch(e) { return ''; } };
+const tokSet = v => { try { v ? localStorage.setItem('ms_gh_token', v) : localStorage.removeItem('ms_gh_token'); } catch(e) {} };
+const runMsg = t => { $('#m-run').textContent = t; };
+let RUNNING = false;
+function ghHeaders(raw){ return {'Authorization': 'Bearer ' + tokGet(), 'Accept': raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}; }
+async function latestStatus(){
+  // 토큰이 있으면 GitHub 저장소에서 바로(홈페이지 재배포를 기다리지 않음), 없으면 홈페이지에서
+  if(tokGet()){
+    const r = await fetch(`https://api.github.com/repos/${REPO}/contents/status.json?ref=main&t=${Date.now()}`, {headers: ghHeaders(true), cache:'no-store'});
+    if(r.ok) return r.json();
+  }
+  const r = await fetch('status.json?t=' + Date.now(), {cache:'no-store'}); return r.ok ? r.json() : null;
+}
+async function runUpdate(auto){
+  if(RUNNING) return;
+  if(!tokGet()){
+    if(auto) return;
+    runMsg('GitHub에서 [Run workflow]를 누르면 갱신이 시작됩니다. 이 화면은 끝날 때까지 자동으로 기다립니다.');
+    window.open(`https://github.com/${REPO}/actions/workflows/${WF}`, '_blank');
+    return waitFor((S && S.lastChecked) || '');
+  }
+  RUNNING = true; const before = (S && S.lastChecked) || '';
+  runMsg('갱신 명령을 보내는 중…');
+  try{
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WF}/dispatches`, {method:'POST', headers: ghHeaders(false), body: JSON.stringify({ref:'main'})});
+    if(r.status === 401 || r.status === 403 || r.status === 404){ runMsg('토큰이 맞지 않거나 권한이 없습니다. [안내] 탭에서 토큰을 다시 넣어 주세요.'); RUNNING = false; return; }
+    if(!r.ok){ runMsg('갱신 명령 실패 (' + r.status + ')'); RUNNING = false; return; }
+  }catch(e){ runMsg('인터넷 연결을 확인해 주세요.'); RUNNING = false; return; }
+  await waitFor(before);
+  RUNNING = false;
+}
+async function waitFor(before){
+  const t0 = Date.now();
+  while(Date.now() - t0 < 15 * 60 * 1000){
+    const sec = Math.round((Date.now() - t0) / 1000);
+    runMsg(`SEC 공시·뉴스 확인 중… ${Math.floor(sec/60)}분 ${sec%60}초 (보통 1~5분)`);
+    await new Promise(r => setTimeout(r, 10000));
+    let st = null; try { st = await latestStatus(); } catch(e) {}
+    if(st && st.lastChecked && st.lastChecked !== before){
+      runMsg('새 자료를 불러오는 중…');
+      await load(true);
+      runMsg(`갱신 완료 · ${new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})}${st.errors && st.errors.length ? ' (일부 자료 수집 문제: 안내 탭 참고)' : ''}`);
+      return;
+    }
+  }
+  runMsg('15분이 지나도 끝나지 않았습니다. 잠시 뒤 새로고침 해 주세요.');
+}
+function ageMin(utc){ const m = (utc||'').match(/(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/); if(!m) return 1e9;
+  return (Date.now() - Date.UTC(+m[1], m[2]-1, +m[3], +m[4], +m[5])) / 60000; }
+
+async function load(fresh){
   const t = Date.now();
   try{
+    const useApi = fresh && tokGet();
     const [d, s] = await Promise.all([
-      fetch('data.json?t='+t, {cache:'no-store'}).then(r => { if(!r.ok) throw new Error(r.status); return r.json(); }),
-      fetch('status.json?t='+t, {cache:'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null)
+      (useApi ? fetch(`https://api.github.com/repos/${REPO}/contents/data.json?ref=main&t=${t}`, {headers: ghHeaders(true), cache:'no-store'})
+              : fetch('data.json?t='+t, {cache:'no-store'})).then(r => { if(!r.ok) throw new Error(r.status); return r.json(); }),
+      (useApi ? latestStatus() : fetch('status.json?t='+t, {cache:'no-store'}).then(r => r.ok ? r.json() : null)).catch(() => null)
     ]);
     D = d; S = s;
   }catch(e){
@@ -128,6 +186,8 @@ async function load(){
   $('#m-13f').textContent = l.period ? `최신 13F: ${l.period} 기준 · ${l.filed} 제출 · 최근 2달: ${D.windowFrom} 이후` : '';
   $('#m-load').textContent = `이 화면을 불러온 시각: ${new Date().toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
   render();
+  if(!fresh && tokGet() && ageMin((S && S.lastChecked) || D.updated) > 10) runUpdate(true);
+  else if(!fresh && !tokGet()) runMsg('');
 }
 
 function summary(){
@@ -251,13 +311,20 @@ function vFeed(){
 function vInfo(){
   const l = D.f13.latest, p = D.f13.prev;
   const errs = S && S.errors && S.errors.length ? `<div class="err">최근 수집 중 문제: ${S.errors.map(esc).join(' / ')}</div>` : '';
-  return errs + `<div class="card note"><b>자료 출처 (AI 사용 없음)</b><ul>
+  const has = !!tokGet();
+  return errs + `<div class="card note"><b>직접 갱신 설정</b> ${has ? '<span class="badge b-buy">설정됨</span>' : '<span class="badge b-mix">미설정</span>'}
+    <ul><li>설정하면 <b>새로고침할 때마다</b>(마지막 확인이 10분 넘었을 때) 그리고 <b>[지금 갱신]</b>을 누를 때 바로 SEC·뉴스를 다시 확인해 화면을 바꿉니다.</li>
+    <li>토큰 만들기: GitHub 로그인 → 오른쪽 위 사진 → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token<br>
+      · Repository access: <b>Only select repositories → stock</b><br>· Permissions → Repository permissions → <b>Actions: Read and write</b>, <b>Contents: Read-only</b><br>· 만든 토큰(github_pat_…)을 아래에 붙여 넣기</li>
+    <li>토큰은 <b>이 기기 브라우저에만</b> 저장되고 GitHub 외에는 어디에도 보내지 않습니다. 다른 기기에서는 따로 한 번 넣어야 합니다.</li></ul>
+    <div class="tok"><input id="tok" type="password" placeholder="github_pat_… 붙여 넣기" autocomplete="off"><button id="tok-save">저장</button>${has ? '<button id="tok-del" style="background:none;color:var(--ink)">삭제</button>' : ''}</div></div>
+    <div class="card note"><b>자료 출처 (AI 사용 없음)</b><ul>
     <li><b>SEC 13F</b> — 분기마다 내는 보유 종목 전체 목록. 최신 <a class="ext" href="${esc(l.url)}" target="_blank">${l.period} 기준(${l.filed} 제출)</a>을 직전 <a class="ext" href="${esc(p.url)}" target="_blank">${p.period} 기준</a>과 비교해 신규·확대·축소·전량매도를 계산합니다. 옵션(풋·콜)과 채권은 뺐습니다. 매매액은 주식 수 변화 × 주가로 계산해 주가 상승 효과를 뺐고, 증권번호만 바뀐 종목(회사 재편 등)은 같은 티커끼리 합쳤습니다.</li>
     <li><b>SEC 13G·13D</b> — 한 회사 지분 5% 이상을 갖거나 바뀌면 수시로 내는 신고. 최근 2달치를 보여 주고, 직전 신고보다 지분율이 늘면 매수, 줄면 매도로 표시합니다.</li>
     <li><b>뉴스</b> — 구글 뉴스(영어·한국어)에서 제목에 '모건스탠리가 사다/팔다'가 들어간 기사만 규칙으로 골라냅니다. 목표주가·투자의견 기사는 뺍니다.</li>
     <li><b>X(트위터)</b> — 무료로 가져올 공개 통로가 없어(유료 API 필요) 넣지 않았습니다.</li></ul>
     <b>갱신 방식</b><ul>
-    <li>GitHub가 30분마다 SEC와 뉴스를 확인해 자료를 고칩니다. 이 화면은 새로고침할 때마다 그 최신 자료를 새로 읽습니다(저장된 옛 화면을 쓰지 않음).</li>
+    <li>[지금 갱신]·새로고침(토큰 설정 시)으로 바로 SEC와 뉴스를 확인합니다. GitHub 예약 실행(30분마다)은 보조로 남겨 두었지만 GitHub 사정으로 잘 안 돌 수 있습니다.</li>
     <li>새 13F가 나오면 산 종목은 보유 목록에 추가되고, 전량 매도한 종목은 빠집니다.</li>
     <li>13F는 분기 종료 후 45일 안에 공개되므로 실제 매매보다 최대 4개월 늦을 수 있습니다. 모건스탠리 13F에는 고객 위탁·자산운용 계좌가 함께 들어 있어, 회사 자체의 투자 판단만을 뜻하지는 않습니다.</li></ul>
     <b>참고</b><ul><li>투자 판단의 근거가 아닌 참고용 정리입니다.</li>
@@ -271,6 +338,14 @@ function render(){
   const q = $('#q');
   if(q){ q.oninput = () => { Q = q.value.trim(); LIMIT = 60; SL = {}; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos,pos); }; }
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTER = b.dataset.f; LIMIT = 60; SL = {}; render(); });
+  const ts = $('#tok-save'); if(ts) ts.onclick = async () => {
+    const v = $('#tok').value.trim(); if(!v) return;
+    tokSet(v); runMsg('토큰 확인 중…');
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${WF}`, {headers: ghHeaders(false)}).catch(() => null);
+    if(r && r.ok){ runMsg('토큰 저장 완료. 이제 새로고침·[지금 갱신]으로 바로 갱신됩니다.'); render(); }
+    else { tokSet(''); runMsg('토큰이 맞지 않습니다. 권한(Actions: Read and write)과 저장소(stock)를 확인해 주세요.'); render(); }
+  };
+  const td = $('#tok-del'); if(td) td.onclick = () => { tokSet(''); runMsg('토큰을 지웠습니다.'); render(); };
   document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { SORT = b.dataset.o; SL = {}; render(); });
   document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const i = +b.dataset.s; SL[i] = (SL[i] || (Q ? 30 : PER)) + 50; render(); });
   const m = $('#more'); if(m) m.onclick = () => { LIMIT += 100; render(); };
@@ -279,6 +354,7 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
   TAB = b.dataset.t; FILTER = 'all'; LIMIT = 60; SL = {}; render(); window.scrollTo(0,0);
 });
+$('#btn-run').onclick = () => runUpdate(false);
 load();
 </script>
 </body>

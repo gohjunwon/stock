@@ -690,7 +690,7 @@ def enrich(f13, cmap):
     t0 = time.time()
     done_n = 0
     for cik in need[:budget]:
-        if time.time() - t0 > 300:          # 한 번에 5분까지만, 나머지는 다음 실행 때
+        if time.time() - t0 > 90:           # 한 번에 1분 30초까지만(갱신을 빨리 끝내려고), 나머지는 다음 실행 때
             break
         done_n += 1
         sics[cik] = sic_lookup(cik)
