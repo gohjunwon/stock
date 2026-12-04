@@ -572,6 +572,10 @@ def sic_to_sector(sic):
         return "부동산"
     if s in (6221, 6722, 6726):
         return "ETF·펀드"
+    if s == 6324:
+        return "헬스케어"         # 건강보험(유나이티드헬스 등)
+    if s == 3559:
+        return "정보기술"         # 반도체 장비(ASML·램리서치 등)
     if 6000 <= s <= 6799 or s in (9995,):
         return "금융"
     if s in (1311, 1381, 1382, 1389) or 2900 <= s <= 2999 or s in (4922, 4923):
