@@ -10,7 +10,7 @@
 
 대상: 모건스탠리 13F 보유 종목 중 미국 상장 일반 기업, 시가총액 50억 달러 이상
 재무: SEC XBRL frames (공식, 전 상장사 일괄)
-주가: Stooq 공개 일봉 CSV(무료) — 실패한 종목은 13F 분기말 주가로 대신
+주가 추세: 모건스탠리 13F의 최근 5개 분기말 가격(공식 자료)
 """
 import math
 import time
@@ -274,7 +274,7 @@ def build(f13, sector_names, cache=None):
     if not rows:
         return None
     fund, meta = load_fundamentals({r["cik"] for r in rows})
-    prices = load_prices([r["h"]["tk"] for r in rows])
+    prices = {}      # Stooq는 GitHub 서버에서 가격 대신 웹페이지를 돌려줘 쓰지 않음 → 13F 분기말 가격 사용
     try:
         qhist, qperiods = load_13f_prices(f13)
     except Exception as e:
