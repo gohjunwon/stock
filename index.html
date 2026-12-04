@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>모건스탠리 매매 추적</title>
+<title>버크셔·듀케인 매매 추적</title>
 <style>
 :root{
   --bg:#f4f5f7; --card:#fff; --ink:#15181d; --sub:#5f6672; --line:#e3e6eb;
@@ -89,7 +89,8 @@ a.ext{color:var(--accent)}
 </head>
 <body>
 <header>
-  <h1>모건스탠리 매매 추적</h1>
+  <h1>버크셔·듀케인 매매 추적</h1>
+  <div class="meta">워런 버핏의 버크셔 해서웨이 + 스탠리 드러켄밀러의 듀케인 패밀리 오피스 — 고객 돈 없이 자기 돈으로만 투자하는 두 기관</div>
   <div class="meta">
     <div id="m-check">자료 불러오는 중…</div>
     <div id="m-13f"></div>
@@ -127,6 +128,10 @@ function kst(utc){ if(!utc) return '-'; const m=utc.match(/(\d{4})-(\d\d)-(\d\d)
 const ST = {new:['신규 매수','buy'], add:['비중 확대','buy'], cut:['비중 축소','sell'], exit:['전량 매도','sell'], hold:['유지','mix']};
 const ACT = {buy:['매수','buy'], sell:['매도','sell'], info:['보고','mix'], mix:['혼재','mix']};
 const badge = (t,c) => `<span class="badge b-${c}">${esc(t)}</span>`;
+const FN = {B:'버크셔', D:'듀케인'};
+// 기관별 상태: 예) [버크셔 확대] [듀케인 신규]
+function byTag(by){ if(!by) return ''; return Object.entries(by).map(([k,v]) => `<span class="badge b-${ST[v.st]?ST[v.st][1]:'mix'}" title="${FN[k]} 비중 ${(+v.pw).toFixed(2)}% → ${(+v.w).toFixed(2)}%">${FN[k]||k} ${ST[v.st]?ST[v.st][0]:''} ${(+v.w).toFixed(2)}%</span>`).join(' '); }
+const whoTag = e => e && e.by ? `<span class="src">${FN[e.by]||e.by}</span> ` : '';
 const label = h => esc(h.tk || h.n?.slice(0,12) || h.c) + (h.tk ? ' <a class="src" style="font-weight:400" href="https://finance.yahoo.com/quote/' + encodeURIComponent(String(h.tk).replace('.','-')) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()">야후</a>' : '');
 function match(...xs){ if(!Q) return true; const q=Q.toLowerCase(); return xs.some(x => String(x||'').toLowerCase().includes(q)); }
 
@@ -200,7 +205,7 @@ async function load(fresh){
   for(const h of D.f13.holdings.concat(D.f13.exits)) INFO[h.c] = h;
   const l = D.f13.latest || {};
   $('#m-check').textContent = `서버 확인: ${kst((S && S.lastChecked) || D.updated)} (한국시간)`;
-  $('#m-13f').textContent = l.period ? `최신 13F: ${l.period} 기준 · ${l.filed} 제출 · 최근 2달: ${D.windowFrom} 이후` : '';
+  $('#m-13f').textContent = (D.f13.filers||[]).length ? '최신 13F: ' + D.f13.filers.map(f => `${f.n} ${f.latest.period} 기준(${f.latest.filed} 제출)`).join(' · ') + ` · 최근 2달: ${D.windowFrom} 이후` : (l.period ? `최신 13F: ${l.period} 기준 · ${l.filed} 제출` : '');
   $('#m-load').textContent = `이 화면을 불러온 시각: ${new Date().toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
   render();
   if(!fresh && tokGet() && ageMin((S && S.lastChecked) || D.updated) > 2) runUpdate(true);
@@ -230,12 +235,12 @@ function f13line(f){
   if(!f) return '';
   return `<div class="kv"><span>13F 주식수 <b class="${f.ds>0?'up':'dn'}">${num(f.ds)}</b></span>
     <span>매매액 <b class="${(f.tv??f.dv)>0?'up':'dn'}">${money(f.tv??f.dv)}</b></span>
-    <span>비중 <b>${pct(f.pw)} → ${pct(f.w)}</b></span></div>`;
+    <span>평균 비중 <b>${pct(f.pw)} → ${pct(f.w)}</b></span></div>${f.by?`<div class="kv">${byTag(f.by)}</div>`:''}`;
 }
 function evLine(e){
   const src = e.src === 'news' ? (e.p || '뉴스') : e.form;
   const txt = e.src === 'news' ? e.t : `${e.t}${e.pct!=null?` · 지분 ${(+e.pct).toFixed(2)}%`:''}`;
-  return `<div class="ev"><span class="d">${e.d.slice(5)}</span>${badge(ACT[e.act][0],ACT[e.act][1])} <span class="src">${esc(src)}</span>
+  return `<div class="ev"><span class="d">${e.d.slice(5)}</span>${badge(ACT[e.act][0],ACT[e.act][1])} ${whoTag(e)}<span class="src">${esc(src)}</span>
     <a href="${esc(e.u)}" target="_blank" rel="noopener">${esc(txt)}</a></div>`;
 }
 function capM(mc){ if(mc==null) return '-'; return money(mc*1e6); }
@@ -255,7 +260,7 @@ function grouped(items, cusipOf, card){
     const tvOf = it => Math.abs((INFO[cusipOf(it)] || {}).tv || 0);
     if(SORT === 'tv') arr.sort((a,b) => tvOf(b) - tvOf(a)); else arr.sort((a,b) => mcOf(b) - mcOf(a) || vOf(b) - vOf(a));
     const lim = SL[i] || (Q ? 30 : PER), w = wOf(i);
-    html += `<div class="sec"><b>${esc(names[i] || '기타')}</b><span>모건스탠리 비중 ${w ? w.w.toFixed(2) + '%' : '-'} · ${arr.length.toLocaleString()}종목 · ${SORT==='tv'?'매매액 큰 순':'시총 큰 순'}</span></div>`
+    html += `<div class="sec"><b>${esc(names[i] || '기타')}</b><span>두 기관 평균 비중 ${w ? w.w.toFixed(2) + '%' : '-'} · ${arr.length.toLocaleString()}종목 · ${SORT==='tv'?'매매액 큰 순':'시총 큰 순'}</span></div>`
       + arr.slice(0, lim).map(card).join('')
       + (arr.length > lim ? `<button class="smore" data-s="${i}">${esc(names[i])} 더 보기 (${arr.length - lim}개 남음)</button>` : '');
   }
@@ -276,7 +281,7 @@ function vAgg(){
         ${a.f13 ? badge(ST[a.f13.st][0], ST[a.f13.st][1]) : ''}<span class="right src">매수 ${a.buy} · 매도 ${a.sell}</span></div>
       <div class="nm">${esc(a.n)}${capTxt(INFO[a.k])}</div>${f13line(a.f13)}
       ${a.g.slice(0,5).map(evLine).join('')}${a.news.slice(0,5).map(evLine).join('')}</div>`);
-  return summary() + `<p class="note">13F(최신 분기 비교) + 13G·13D 대량보유 신고 + 뉴스를 종목별로 합쳤습니다. 모건스탠리 보유 비중이 큰 섹터부터, 섹터 안에서는 시가총액 큰 순입니다.</p>`
+  return summary() + `<p class="note">버크셔·듀케인의 13F(최신 분기 비교) + 13G·13D 대량보유 신고 + Form 4 장내 매매 + 뉴스를 종목별로 합쳤습니다. 비중은 두 기관 포트폴리오 비중의 평균(금액이 훨씬 큰 버크셔가 화면을 독차지하지 않도록)이고, 비중이 큰 섹터부터, 섹터 안에서는 시가총액 큰 순입니다.</p>`
     + tools([['all','전체'],['buy','매수 우세'],['sell','매도 우세'],['mix','혼재']]) + sortChips() + body;
 }
 
@@ -291,7 +296,7 @@ function vSide(side){
   const cards = grouped(H, h => h.c, h => `<div class="card">
       <div class="row1"><span class="tk">${label(h)}</span>${badge(ST[h.st][0], ST[h.st][1])}${ccTag(h)}<span class="right"><b class="${isBuy?'up':'dn'}">${money(h.tv)}</b></span></div>
       <div class="nm">${esc(h.n)}${capTxt(h)}</div>
-      <div class="kv"><span>주식수 <b>${shares(h.ps)} → ${shares(h.s)}</b></span><span>비중 <b>${pct(h.pw)} → ${pct(h.w)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':'dn'}">${pp(h.w-h.pw)}</b></span><span>평가액 변화(주가 포함) <b>${money(h.v-h.pv)}</b></span></div></div>`);
+      <div class="kv"><span>주식수 <b>${shares(h.ps)} → ${shares(h.s)}</b></span><span>비중 <b>${pct(h.pw)} → ${pct(h.w)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':'dn'}">${pp(h.w-h.pw)}</b></span><span>평가액 변화(주가 포함) <b>${money(h.v-h.pv)}</b></span></div><div class="kv">${byTag(h.by)}</div></div>`);
   return tools(chips)
     + `<h2>최근 2달 대량보유 신고·뉴스 (${ev.length})</h2>` + (ev.slice(0,30).map(e => `<div class="card" style="padding:4px 14px 10px">${evLine(e)}${e.tk?`<div class="nm" style="margin-top:4px">${esc(e.tk)} ${esc(e.n||'')}</div>`:''}</div>`).join('') || '<div class="empty">없음</div>')
     + `<h2>13F 분기 비교: ${isBuy?'산 종목':'판 종목'} (${H.length.toLocaleString()})</h2>`
@@ -307,8 +312,8 @@ function vHold(){
   const cards = grouped(H, h => h.c, h => `<div class="card">
       <div class="row1"><span class="tk">${label(h)}</span>${h.st!=='hold'?badge(ST[h.st][0], ST[h.st][1]):''}${ccTag(h)}<span class="right"><b>${pct(h.w)}</b></span></div>
       <div class="nm">${esc(h.n)}${capTxt(h)}</div>
-      <div class="kv"><span>평가액 <b>${money(h.v)}</b></span><span>주식수 <b>${shares(h.s)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':h.w<h.pw?'dn':''}">${pp(h.w-h.pw)}</b></span></div></div>`);
-  return `<p class="note">최신 13F 기준 보유 ${D.f13.holdings.length.toLocaleString()}종목 · 합계 ${money(tot)}. 전량 매도한 종목은 빠지고, 13F 이후 새로 5% 이상 신고된 종목은 위에 추가됩니다.</p>`
+      <div class="kv"><span>평가액 <b>${money(h.v)}</b></span><span>주식수 <b>${shares(h.s)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':h.w<h.pw?'dn':''}">${pp(h.w-h.pw)}</b></span></div><div class="kv">${byTag(h.by)}</div></div>`);
+  return `<p class="note">최신 13F 기준 두 기관 보유 ${D.f13.holdings.length.toLocaleString()}종목 (${(D.f13.filers||[]).map(f => `${f.n} ${f.latest.count}종목 ${money(f.latest.total)}`).join(' · ')}). 오른쪽 숫자는 두 기관 비중 평균. 전량 매도한 종목은 빠지고, 13F 이후 새로 5% 이상 신고된 종목은 위에 추가됩니다.</p>`
     + (X.length ? `<h2>13F 이후 새로 매수 신고된 종목 (${X.length})</h2>` + X.map(x => `<div class="card"><div class="row1"><span class="tk">${label(x)}</span>${badge('신규 추가','buy')}<span class="right src">${x.d} · 13G</span></div><div class="nm">${esc(x.n)}</div><div class="kv"><span>지분 <b>${x.pct!=null?(+x.pct).toFixed(2)+'%':'-'}</b></span><a class="ext" href="${esc(x.u)}" target="_blank" rel="noopener">공시 보기</a></div></div>`).join('') : '')
     + tools([['all','전체'],['new','신규'],['add','확대'],['cut','축소'],['hold','유지']])
     + `<h2>섹터별 비중</h2>` + sectorBars()
@@ -317,7 +322,7 @@ function vHold(){
 
 const GURU = {
   b:  {n:'워런 버핏', s:'버핏', d:'좋은 회사를 적당한 가격에.', r:['ROE(자기자본이익률) 높을수록', '영업이익률 높을수록', '최근 4년 모두 흑자(필수)', '장기부채를 이익 4년 안에 갚을 수 있는지', '잉여현금흐름 ÷ 시가총액(현금 수익률) 높을수록', '이익 성장·회사 규모(해자) 가산']},
-  d:  {n:'스탠리 드러켄밀러', s:'드러켄밀러', d:'추세를 타라 — 오르는 주식, 성장이 빨라지는 회사, 돈이 몰리는 곳.', r:['1년(없으면 6·3개월) 주가 상승률 높을수록', '주가가 200일 이동평균선 위', '매출 성장률과 그 가속(작년보다 더 빨리 성장)', '이익 성장률', '모건스탠리가 이번 분기 사들였으면 가산', '매출 역성장 종목 제외']},
+  d:  {n:'스탠리 드러켄밀러', s:'드러켄밀러', d:'추세를 타라 — 오르는 주식, 성장이 빨라지는 회사, 돈이 몰리는 곳.', r:['1년(없으면 6·3개월) 주가 상승률 높을수록', '주가가 200일 이동평균선 위', '매출 성장률과 그 가속(작년보다 더 빨리 성장)', '이익 성장률', '버크셔·듀케인이 이번 분기 사들였으면 가산', '매출 역성장 종목 제외']},
   l:  {n:'피터 린치', s:'린치', d:'성장에 비해 싼 주식(PEG)을 사라.', r:['PEG = PER ÷ 이익성장률(%) — 1 미만이면 좋음, 낮을수록', '이익성장률 10~30%가 가장 좋음(5~60% 밖은 제외)', '부채비율 낮을수록', '순현금(현금 − 장기부채) 많을수록']},
   g:  {n:'벤저민 그레이엄', s:'그레이엄', d:'안전마진 — 튼튼한 회사를 내재가치보다 싸게.', r:['PER 15배 이하', 'PBR 1.5배 이하 또는 PER × PBR ≤ 22.5', '최근 4년 모두 흑자(필수), 이익이 3년 전보다 늘었을 것', '유동비율 2 이상(금융·부동산·유틸리티 제외)', '장기부채 ≤ 순유동자산', '그레이엄 수(√22.5×이익×자본) 대비 시총이 쌀수록 가산']},
   gr: {n:'조엘 그린블랫', s:'그린블랫', d:'마법공식 — 좋은 사업(자본수익률)을 싼 값(이익수익률)에.', r:['이익수익률 = 영업이익 ÷ (시가총액 + 장기부채 − 현금)', '자본수익률 = 영업이익 ÷ (순운전자본 + 순유형자산)', '두 순위를 반씩 합산', '금융·부동산·유틸리티 제외']},
@@ -408,7 +413,7 @@ function vGuru(){
     ? `<p class="note">주가: 분석 기준 ${fmtD(G.baseDate)}(13F 분기말) → 현재 ${fmtD(G.priceDate)} 종가. PER·시가총액도 현재 주가로 계산했습니다. 추세(드러켄밀러): ${G.dailyTrend ? G.dailyTrend.toLocaleString() + '개 종목 최근 종가까지 반영' : '월별 종가 이력을 받는 중(새로고침 몇 번 뒤 완료) — 그동안은 13F 분기말 기준'}.</p>`
     : `<div class="philo"><b>현재 주가 미연결</b> — 지금은 13F 분기말(${fmtD(G.baseDate)}) 가격만 있어 '그 뒤 얼마나 변했는지'를 보여 줄 수 없습니다. [안내] 탭의 '현재 주가 연결'을 한 번 해 주세요(무료).</div>`;
   return chips + head + pxNote + `<h2>지금 TOP 10</h2>` + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>') + reviewBox(G)
-    + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 분기 자료(최근 4개 분기 합계, 최신 분기 확인 ${esc(kst(G.fundChecked))}) · 주가 추세는 ${G.dailyTrend ? G.dailyTrend.toLocaleString() + '개 종목이 최근 종가까지(월별 종가 이력), 나머지는 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
+    + `<p class="note">대상: 버크셔·듀케인 보유 미국 기업 중 시총 10억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 분기 자료(최근 4개 분기 합계, 최신 분기 확인 ${esc(kst(G.fundChecked))}) · 주가 추세는 ${G.dailyTrend ? G.dailyTrend.toLocaleString() + '개 종목이 최근 종가까지(월별 종가 이력), 나머지는 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
       규칙으로 흉내 낸 것이지 실제 그 투자자가 고른 종목이 아닙니다. 투자 판단은 본인 책임입니다.</p>`;
 }
 
@@ -438,14 +443,15 @@ function vInfo(){
     <li>Name에 <b>POLYGON_KEY</b>, Secret에 복사한 키를 붙여 넣고 <b>Add secret</b></li>
     <li>이 사이트에서 [지금 갱신]을 누르면 미국 전 종목 최근 종가를 받아 '분석 기준 이후 주가 변화'와 '선정 후 주가 변화'가 나옵니다.</li></ul></div>
     <div class="card note"><b>자료 출처 (AI 사용 없음)</b><ul>
-    <li><b>SEC 13F</b> — 분기마다 내는 보유 종목 전체 목록. 최신 <a class="ext" href="${esc(l.url)}" target="_blank">${l.period} 기준(${l.filed} 제출)</a>을 직전 <a class="ext" href="${esc(p.url)}" target="_blank">${p.period} 기준</a>과 비교해 신규·확대·축소·전량매도를 계산합니다. 옵션(풋·콜)과 채권은 뺐습니다. 매매액은 주식 수 변화 × 주가로 계산해 주가 상승 효과를 뺐고, 증권번호만 바뀐 종목(회사 재편 등)은 같은 티커끼리 합쳤습니다.</li>
+    <li><b>SEC 13F</b> — 분기마다 내는 보유 종목 전체 목록. ${(D.f13.filers||[]).map(f => `${esc(f.n)}(${esc(f.who)}): 최신 <a class="ext" href="${esc(f.latest.url)}" target="_blank">${f.latest.period} 기준(${f.latest.filed} 제출)</a> ↔ 직전 <a class="ext" href="${esc(f.prev.url)}" target="_blank">${f.prev.period} 기준</a>`).join(' / ')}. 기관마다 최신과 직전을 비교한 뒤 종목별로 합쳐 신규·확대·축소·전량매도를 계산합니다. 옵션(풋·콜)과 채권은 뺐습니다. 매매액은 주식 수 변화 × 주가로 계산해 주가 상승 효과를 뺐고, 증권번호만 바뀐 종목(회사 재편 등)은 같은 티커끼리 합쳤습니다.</li>
     <li><b>SEC 13G·13D</b> — 한 회사 지분 5% 이상을 갖거나 바뀌면 수시로 내는 신고. 최근 2달치를 보여 주고, 직전 신고보다 지분율이 늘면 매수, 줄면 매도로 표시합니다.</li>
-    <li><b>뉴스</b> — 구글 뉴스(영어·한국어)에서 제목에 '모건스탠리가 사다/팔다'가 들어간 기사만 규칙으로 골라냅니다. 목표주가·투자의견 기사는 뺍니다.</li>
+    <li><b>SEC Form 4</b> — 한 회사 지분 10% 이상 주주는 사고팔면 2영업일 안에 신고합니다(버크셔의 옥시덴탈 등). 장내 매수·매도만 최근 2달치를 보여 줍니다. 13F보다 훨씬 빠른 실시간 신호입니다.</li>
+    <li><b>뉴스</b> — 구글 뉴스(영어·한국어)에서 제목에 '버크셔·버핏·듀케인·드러켄밀러가 사다/팔다'가 들어간 기사만 규칙으로 골라냅니다. 목표주가·투자의견 기사는 뺍니다.</li>
     <li><b>X(트위터)</b> — 무료로 가져올 공개 통로가 없어(유료 API 필요) 넣지 않았습니다.</li></ul>
     <b>갱신 방식</b><ul>
     <li>[지금 갱신]·새로고침(토큰 설정 시)으로 바로 SEC와 뉴스를 확인합니다. GitHub 예약 실행(30분마다)은 보조로 남겨 두었지만 GitHub 사정으로 잘 안 돌 수 있습니다.</li>
     <li>새 13F가 나오면 산 종목은 보유 목록에 추가되고, 전량 매도한 종목은 빠집니다.</li>
-    <li>13F는 분기 종료 후 45일 안에 공개되므로 실제 매매보다 최대 4개월 늦을 수 있습니다. 모건스탠리 13F에는 고객 위탁·자산운용 계좌가 함께 들어 있어, 회사 자체의 투자 판단만을 뜻하지는 않습니다.</li></ul>
+    <li>13F는 분기 종료 후 45일 안에 공개되므로 실제 매매보다 최대 4개월 늦을 수 있습니다. 버크셔는 회사 자기 자본(보험 자금 포함), 듀케인은 드러켄밀러 개인 자금만 운용하므로 13F가 곧 그들 자신의 판단입니다. 다만 버크셔 13F에는 버핏 외 운용역(토드 콤스·테드 웨실러)의 종목도 들어 있고, 듀케인의 옵션(풋·콜)은 뺐습니다.</li></ul>
     <b>참고</b><ul><li>투자 판단의 근거가 아닌 참고용 정리입니다.</li>
     ${S ? `<li>최근 수집: ${esc(kst(S.lastChecked))} · ${S.seconds ?? '-'}초 · 종목명→티커 확인 ${S.counts?.tickers ?? '-'}개</li>` : ''}</ul></div>`;
 }

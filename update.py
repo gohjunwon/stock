@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-모건스탠리 매매 추적 - 자료 수집 스크립트 (AI 사용 없음)
+버크셔·듀케인 매매 추적 - 자료 수집 스크립트 (AI 사용 없음)
 
 자료 출처
   1) SEC 13F-HR  : 분기마다 내는 보유 종목 전체 목록 → 직전 분기와 비교해 신규/확대/축소/전량매도 계산
   2) SEC 13G/13D : 한 종목 지분 5% 이상 대량보유 신고(수시) → 최근 2달치
-  3) 뉴스         : 구글 뉴스 RSS(영어·한국어)에서 '모건스탠리가 지분을 사고/팔았다'는 기사 → 최근 2달치
+  3) 뉴스         : 구글 뉴스 RSS(영어·한국어)에서 '버크셔(버핏)·듀케인(드러켄밀러)이 지분을 사고/팔았다'는 기사 → 최근 2달치
 결과는 data.json, 실행 기록은 status.json 에 씁니다.
 """
 import io
@@ -30,12 +30,19 @@ STATUS_FILE = os.path.join(ROOT, "status.json")
 CACHE_FILE = os.path.join(ROOT, "cache.json")
 CUSIP_FILE = os.path.join(ROOT, "cusip_map.json")
 
-MS_CIK = "895421"
+# 추적 기관: 회사(본인) 자기 돈으로만 투자하는 두 곳 — 고객 돈이 섞인 증권사·운용사가 아님
+FILERS = [
+    {"k": "B", "cik": "1067983", "n": "버크셔 해서웨이", "en": "Berkshire Hathaway", "who": "워런 버핏"},
+    {"k": "D", "cik": "1536411", "n": "듀케인 패밀리 오피스", "en": "Duquesne Family Office", "who": "스탠리 드러켄밀러"},
+]
+FILER_CIKS = {f["cik"] for f in FILERS}
+FILER_BY_CIK = {f["cik"]: f for f in FILERS}
+MS_CIK = FILERS[0]["cik"]   # (예전 이름 유지) cik를 따로 주지 않을 때의 기본값
 WINDOW_DAYS = 60        # 화면에 합산해서 보여줄 기간(최근 2달)
 FETCH_DAYS = 150        # 13G 이전 지분율 비교용으로 조금 더 길게 받아 둠
-SCHEMA = 2  # data.json 형식 번호 (2)
+SCHEMA = 3  # data.json 형식 번호 (3: 버크셔+듀케인)
 
-UA = os.environ.get("SEC_UA", "").strip() or "MS_Holdings_Tracker admin@ms-holdings-tracker.io"
+UA = os.environ.get("SEC_UA", "").strip() or "BD_Holdings_Tracker admin@bd-holdings-tracker.io"
 SEC = requests.Session()
 SEC.headers.update({"User-Agent": UA, "Accept-Encoding": "gzip, deflate"})
 WEB = requests.Session()
@@ -93,12 +100,12 @@ def sec_get(url, tries=4, timeout=120):
 
 
 # ---------------------------------------------------------------- SEC 공시 목록
-def list_filings(form_prefix, max_pages=6):
+def list_filings(form_prefix, max_pages=6, cik=None):
     """EDGAR 회사 공시 목록(Atom). form_prefix로 시작하는 양식(정정 포함)을 최신순으로."""
     out = []
     for page in range(max_pages):
         url = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
-               f"&CIK={MS_CIK}&type={quote_plus(form_prefix)}&dateb=&owner=include"
+               f"&CIK={cik or MS_CIK}&type={quote_plus(form_prefix)}&dateb=&owner=include"
                f"&start={page * 100}&count=100&output=atom")
         r = sec_get(url)
         if r is None:
@@ -127,12 +134,12 @@ def list_filings(form_prefix, max_pages=6):
     return out
 
 
-def filing_txt_url(acc):
-    return f"https://www.sec.gov/Archives/edgar/data/{MS_CIK}/{acc.replace('-', '')}/{acc}.txt"
+def filing_txt_url(acc, cik=None):
+    return f"https://www.sec.gov/Archives/edgar/data/{cik or MS_CIK}/{acc.replace('-', '')}/{acc}.txt"
 
 
-def filing_index_url(acc):
-    return f"https://www.sec.gov/Archives/edgar/data/{MS_CIK}/{acc.replace('-', '')}/{acc}-index.htm"
+def filing_index_url(acc, cik=None):
+    return f"https://www.sec.gov/Archives/edgar/data/{cik or MS_CIK}/{acc.replace('-', '')}/{acc}-index.htm"
 
 
 def parse_header(txt):
@@ -159,8 +166,8 @@ def parse_header(txt):
 
 
 # ---------------------------------------------------------------- 13F
-def parse_13f(acc):
-    r = sec_get(filing_txt_url(acc), timeout=600)
+def parse_13f(acc, cik=None):
+    r = sec_get(filing_txt_url(acc, cik), timeout=600)
     if r is None:
         raise RuntimeError(f"13F 파일을 받지 못함: {acc}")
     txt = r.content
@@ -209,60 +216,115 @@ def parse_13f(acc):
         x["s"] += sh
         total += val
     log(f"13F {acc}: 행 {count}개 → 종목 {len(rows)}개, 합계 ${total/1e9:,.1f}B")
-    return {"acc": acc, "period": head.get("period", ""), "filed": filed, "rows": rows, "total": total}
+    return {"acc": acc, "cik": cik or MS_CIK, "period": head.get("period", ""), "filed": filed, "rows": rows, "total": total}
+
+
+def _st(s, ps):
+    if s <= 0:
+        return "exit" if ps > 0 else "hold"
+    if ps <= 0:
+        return "new"
+    if s > ps * 1.0005:
+        return "add"
+    if s < ps * 0.9995:
+        return "cut"
+    return "hold"
+
+
+def _info(q):
+    return {"acc": q["acc"], "period": q["period"], "filed": q["filed"], "total": round(q["total"]),
+            "count": len(q["rows"]), "url": filing_index_url(q["acc"], q["cik"])}
 
 
 def build_13f(cache):
-    lst = list_filings("13F-HR", max_pages=1)
-    originals = [f for f in lst if f.get("filing-type") == "13F-HR"]
-    if len(originals) < 2:
-        raise RuntimeError("13F-HR 공시를 2개 이상 찾지 못함")
-    latest, prev = originals[0], originals[1]
-    key = latest["accession-number"] + "|" + prev["accession-number"]
+    """두 기관(버크셔·듀케인) 각각 최신 13F와 직전 13F를 비교한 뒤 종목별로 합칩니다.
+    비중(w)은 두 기관 포트폴리오 비중의 평균 → 금액이 훨씬 큰 버크셔가 화면을 독차지하지 않도록."""
+    per = []
+    for f in FILERS:
+        lst = list_filings("13F-HR", max_pages=1, cik=f["cik"])
+        originals = [x for x in lst if x.get("filing-type") == "13F-HR"]
+        if len(originals) < 2:
+            raise RuntimeError(f"{f['n']} 13F-HR 공시를 2개 이상 찾지 못함")
+        per.append((f, originals))
+    key = "|".join(o[0]["accession-number"] + "," + o[1]["accession-number"] for _, o in per)
     old = load_json(DATA_FILE, {})
     if old.get("schema") == SCHEMA and old.get("f13", {}).get("key") == key and "--force" not in sys.argv:
         log("13F: 새 분기 공시 없음 → 기존 계산 재사용")
         return old["f13"], False
-    a = parse_13f(latest["accession-number"])
-    b = parse_13f(prev["accession-number"])
-    # 기간이 같은 경우(같은 분기 재제출) 대비: 기간이 다른 직전 원본을 찾음
-    if a["period"] and a["period"] == b["period"] and len(originals) > 2:
-        b = parse_13f(originals[2]["accession-number"])
-    ta, tb = a["total"] or 1, b["total"] or 1
+    parts = []
+    for f, originals in per:
+        a = parse_13f(originals[0]["accession-number"], f["cik"])
+        b = parse_13f(originals[1]["accession-number"], f["cik"])
+        if a["period"] and a["period"] == b["period"] and len(originals) > 2:
+            b = parse_13f(originals[2]["accession-number"], f["cik"])
+        parts.append((f, a, b))
+    n = len(parts)
+    allc = []
+    for _, a, b in parts:
+        allc.extend(a["rows"].keys())
+        allc.extend(b["rows"].keys())
     holdings, exits = [], []
-    for cu, x in a["rows"].items():
-        y = b["rows"].get(cu)
-        ps = y["s"] if y else 0.0
-        pv = y["v"] if y else 0.0
-        if not y or ps == 0:
+    for cu in dict.fromkeys(allc):
+        by, name, cls = {}, "", ""
+        S = V = PS = PV = W = PW = DTV = 0.0
+        for f, a, b in parts:
+            x, y = a["rows"].get(cu), b["rows"].get(cu)
+            if not x and not y:
+                continue
+            s_, v_ = (x["s"], x["v"]) if x else (0.0, 0.0)
+            ps_, pv_ = (y["s"], y["v"]) if y else (0.0, 0.0)
+            if s_ <= 0 and ps_ <= 0:
+                continue
+            fw = v_ / (a["total"] or 1) * 100
+            fpw = pv_ / (b["total"] or 1) * 100
+            st = _st(s_, ps_)
+            by[f["k"]] = {"st": st, "s": round(s_), "ps": round(ps_), "w": round(fw, 4), "pw": round(fpw, 4)}
+            S += s_; V += v_; PS += ps_; PV += pv_
+            W += fw / n; PW += fpw / n
+            px = v_ / s_ if s_ else (pv_ / ps_ if ps_ else 0)
+            DTV += (s_ - ps_) * px
+            name = name or (x or y)["name"]
+            cls = cls or (x or y)["cls"]
+        if not by:
+            continue
+        sts = {v["st"] for v in by.values()}
+        if S <= 0:
+            st = "exit"
+        elif len(sts) == 1:
+            st = sts.pop()
+        elif PS <= 0:
             st = "new"
-        elif x["s"] > ps * 1.0005:
-            st = "add"
-        elif x["s"] < ps * 0.9995:
-            st = "cut"
         else:
-            st = "hold"
-        holdings.append({
-            "c": cu, "n": x["name"], "s": round(x["s"]), "v": round(x["v"]),
-            "w": round(x["v"] / ta * 100, 5), "ps": round(ps), "pv": round(pv),
-            "pw": round(pv / tb * 100, 5), "st": st, "cl": x["cls"][:20],
-        })
-    for cu, y in b["rows"].items():
-        if cu not in a["rows"] and y["s"] > 0:
-            exits.append({"c": cu, "n": y["name"], "s": 0, "v": 0, "w": 0, "ps": round(y["s"]),
-                          "pv": round(y["v"]), "pw": round(y["v"] / tb * 100, 5), "st": "exit",
-                          "cl": y["cls"][:20]})
-    holdings.sort(key=lambda h: -h["v"])
-    exits.sort(key=lambda h: -h["pv"])
+            moved = sts - {"hold"}
+            if moved <= {"new", "add"}:
+                st = "add"
+            elif moved <= {"cut", "exit"}:
+                st = "cut"
+            else:                               # 한 곳은 사고 한 곳은 팔면 금액이 큰 쪽
+                st = "add" if DTV > 0 else "cut" if DTV < 0 else "hold"
+        rec = {"c": cu, "n": name, "s": round(S), "v": round(V), "w": round(W, 5), "ps": round(PS), "pv": round(PV),
+               "pw": round(PW, 5), "st": st, "cl": cls[:20], "by": by}
+        (exits if st == "exit" else holdings).append(rec)
+    holdings.sort(key=lambda h: -h["w"])
+    exits.sort(key=lambda h: -h["pw"])
+    filers = [{"k": f["k"], "n": f["n"], "en": f["en"], "who": f["who"], "cik": f["cik"],
+               "latest": _info(a), "prev": _info(b)} for f, a, b in parts]
+    la = [x["latest"] for x in filers]
+    pr = [x["prev"] for x in filers]
     f13 = {
         "key": key,
-        "latest": {"acc": a["acc"], "period": a["period"], "filed": a["filed"], "total": round(a["total"]),
-                   "count": len(a["rows"]), "url": filing_index_url(a["acc"])},
-        "prev": {"acc": b["acc"], "period": b["period"], "filed": b["filed"], "total": round(b["total"]),
-                 "count": len(b["rows"]), "url": filing_index_url(b["acc"])},
+        "filers": filers,
+        "latest": {"acc": "|".join(x["acc"] for x in la), "period": max(x["period"] for x in la),
+                   "filed": max(x["filed"] for x in la), "total": sum(x["total"] for x in la),
+                   "count": len(holdings), "url": la[0]["url"]},
+        "prev": {"acc": "|".join(x["acc"] for x in pr), "period": max(x["period"] for x in pr),
+                 "filed": max(x["filed"] for x in pr), "total": sum(x["total"] for x in pr),
+                 "count": sum(x["count"] for x in pr), "url": pr[0]["url"]},
         "holdings": holdings,
         "exits": exits,
     }
+    log("13F 합침: " + ", ".join(f"{x['n']} {x['latest']['period']} {x['latest']['count']}종목" for x in filers)
+        + f" → 보유 {len(holdings)}, 전량매도 {len(exits)}")
     return f13, True
 
 
@@ -328,25 +390,29 @@ def parse_13g_text(txt):
 def build_13g(cache):
     seen = cache.setdefault("g", {})
     lst = []
-    for p in ("SC 13G", "SC 13D", "SCHEDULE 13G", "SCHEDULE 13D"):
-        got = list_filings(p)
-        log(f"{p}: 목록 {len(got)}건")
-        lst.extend(got)
+    for fl in FILERS:
+        for p in ("SC 13G", "SC 13D", "SCHEDULE 13G", "SCHEDULE 13D"):
+            got = list_filings(p, max_pages=2, cik=fl["cik"])
+            for g in got:
+                g["_cik"] = fl["cik"]
+            log(f"{fl['n']} {p}: 목록 {len(got)}건")
+            lst.extend(got)
     cutoff = (NOW - timedelta(days=FETCH_DAYS)).strftime("%Y-%m-%d")
     new = 0
     for f in lst:
         acc = f["accession-number"]
         if acc in seen or f.get("filing-date", "") < cutoff:
             continue
-        r = sec_get(filing_txt_url(acc))
+        fc = f.get("_cik", MS_CIK)
+        r = sec_get(filing_txt_url(acc, fc))
         if r is None:
             continue
         txt = r.content.decode("utf-8", "ignore")
         head = parse_header(txt)
         rec = {"date": f.get("filing-date", head.get("filed", "")), "form": f.get("filing-type", ""),
-               "url": f.get("filing-href", filing_index_url(acc))}
-        if head.get("subjectCik") == MS_CIK or head.get("filerCik") not in ("", MS_CIK):
-            rec["skip"] = 1                 # 모건스탠리 자신이 대상인 공시(다른 회사가 MS 주식 보유) 제외
+               "url": f.get("filing-href", filing_index_url(acc, fc)), "by": FILER_BY_CIK[fc]["k"]}
+        if head.get("subjectCik") in FILER_CIKS or head.get("filerCik") not in ("", fc):
+            rec["skip"] = 1                 # 기관 자신이 대상인 공시(다른 회사가 버크셔 주식 보유 등) 제외
         else:
             p = parse_13g_text(txt)
             rec.update({"issuer": head.get("subjectName") or p["issuer"], "cik": head.get("subjectCik", ""),
@@ -363,7 +429,7 @@ def build_13g(cache):
     for acc, r in seen.items():
         if r.get("skip"):
             continue
-        k = r.get("cusip") or r.get("cik") or r.get("issuer")
+        k = (r.get("by", ""), r.get("cusip") or r.get("cik") or r.get("issuer"))
         by.setdefault(k, []).append((r["date"], acc, r))
     events = []
     wcut = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
@@ -387,25 +453,99 @@ def build_13g(cache):
                 prev_pct = pct
             if date >= wcut:
                 events.append({"d": date, "src": "13D" if "13D" in r["form"] else "13G", "form": r["form"],
+                               "by": r.get("by", ""),
                                "act": act, "c": r.get("cusip", ""), "n": r.get("issuer", ""),
                                "pct": pct, "sh": r.get("shares"), "t": txt, "u": r["url"]})
+    events.extend(build_form4(cache))
     events.sort(key=lambda e: e["d"], reverse=True)
     return events
 
 
+def build_form4(cache):
+    """Form 4: 회사 지분 10% 이상 주주가 사고팔면 2영업일 안에 내는 신고(버크셔의 옥시덴탈·시리우스XM 등).
+    장내 매수(P)·매도(S)만 셉니다. 최근 2달치."""
+    seen = cache.setdefault("f4", {})
+    cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
+    new = 0
+    for fl in FILERS:
+        got = list_filings("4", max_pages=2, cik=fl["cik"])
+        got = [g for g in got if g.get("filing-type") in ("4", "4/A") and g.get("filing-date", "") >= cutoff]
+        log(f"{fl['n']} Form 4: 최근 2달 {len(got)}건")
+        for f in got[:80]:
+            acc = f["accession-number"]
+            if acc in seen:
+                continue
+            r = sec_get(filing_txt_url(acc, fl["cik"]))
+            if r is None:
+                continue
+            rec = {"d": f["filing-date"], "u": f.get("filing-href", filing_index_url(acc, fl["cik"])),
+                   "by": fl["k"], "form": f.get("filing-type", "4")}
+            try:
+                m = re.search(rb"<ownershipDocument>.*?</ownershipDocument>", r.content, re.S)
+                root = ET.fromstring(m.group(0))
+                icik = str(int(root.findtext("issuer/issuerCik") or "0"))
+                owners = {str(int(o.findtext("reportingOwnerId/rptOwnerCik") or "0")) for o in root.iter("reportingOwner")}
+                if icik in FILER_CIKS or fl["cik"] not in owners:
+                    rec["skip"] = 1         # 버크셔 자신의 주식(임원 신고)이나 다른 사람 신고는 제외
+                else:
+                    buy = sell = 0.0
+                    bv = sv = 0.0
+                    after = None
+                    for t in root.iter("nonDerivativeTransaction"):
+                        code = (t.findtext("transactionCoding/transactionCode") or "").strip()
+                        try:
+                            sh = float(t.findtext("transactionAmounts/transactionShares/value") or 0)
+                            px = float(t.findtext("transactionAmounts/transactionPricePerShare/value") or 0)
+                        except ValueError:
+                            continue
+                        try:
+                            after = float(t.findtext("postTransactionAmounts/sharesOwnedFollowingTransaction/value"))
+                        except (TypeError, ValueError):
+                            pass
+                        if code == "P":
+                            buy += sh; bv += sh * px
+                        elif code == "S":
+                            sell += sh; sv += sh * px
+                    rec.update({"n": root.findtext("issuer/issuerName") or "",
+                                "tk": (root.findtext("issuer/issuerTradingSymbol") or "").strip().upper(),
+                                "buy": buy, "bv": bv, "sell": sell, "sv": sv, "after": after})
+            except Exception:
+                rec["skip"] = 1
+            seen[acc] = rec
+            new += 1
+    for acc in [a for a, r in seen.items() if r.get("d", "") < cutoff]:
+        del seen[acc]
+    out = []
+    for acc, r in seen.items():
+        if r.get("skip") or not (r.get("buy") or r.get("sell")):
+            continue
+        b = r["buy"] >= r["sell"]
+        sh, val = (r["buy"], r["bv"]) if b else (r["sell"], r["sv"])
+        avg = f" (평균 ${val / sh:,.2f})" if sh and val else ""
+        t = f"장내 {'매수' if b else '매도'} {sh:,.0f}주{avg}" + (f" → 보유 {r['after']:,.0f}주" if r.get("after") else "")
+        out.append({"d": r["d"], "src": "F4", "form": "Form 4", "act": "buy" if b else "sell", "by": r["by"],
+                    "c": "", "tk": r.get("tk", ""), "n": r.get("n", ""), "pct": None, "sh": r.get("after"),
+                    "t": t, "u": r["u"]})
+    log(f"Form 4: 새로 읽음 {new}건, 매매 {len(out)}건")
+    return out
+
+
 # ---------------------------------------------------------------- 뉴스
 NEWS_QUERIES = [
-    ("en", '"Morgan Stanley" stake shares'),
-    ("en", '"Morgan Stanley" buys shares'),
-    ("en", '"Morgan Stanley" sells shares'),
-    ("en", '"Morgan Stanley" raises stake'),
-    ("en", '"Morgan Stanley" cuts stake'),
-    ("en", '"Morgan Stanley" acquires new stake'),
-    ("en", '"Morgan Stanley" position holdings 13F'),
-    ("ko", "모건스탠리 지분 매수"),
-    ("ko", "모건스탠리 지분 매도"),
-    ("ko", "모건스탠리 보유 지분"),
-    ("ko", "모건스탠리 대량보유"),
+    ("en", '"Berkshire Hathaway" stake shares'),
+    ("en", '"Berkshire Hathaway" buys shares'),
+    ("en", '"Berkshire Hathaway" sells shares'),
+    ("en", 'Berkshire raises stake'),
+    ("en", 'Berkshire cuts stake'),
+    ("en", 'Buffett new stake'),
+    ("en", 'Druckenmiller stake'),
+    ("en", 'Druckenmiller buys shares'),
+    ("en", 'Druckenmiller sells shares'),
+    ("en", '"Duquesne Family Office" stake'),
+    ("ko", "버크셔 지분 매수"),
+    ("ko", "버크셔 지분 매도"),
+    ("ko", "버핏 지분"),
+    ("ko", "드러켄밀러 지분"),
 ]
 BUY_RE = re.compile(r"\b(buys?|bought|acquires?|acquired|purchases?|purchased|boosts?|raises?|raised|increases?|increased|"
                     r"lifts?|grows?|adds?|added|ups|takes? (?:a )?(?:new )?(?:position|stake)|new (?:position|stake)|"
@@ -433,7 +573,8 @@ def norm_name(s):
     s = SUFFIX_RE.sub(" ", s.lower().replace("&", " and "))
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 TICKER_RE = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|AMEX|BATS|CBOE|OTC\w*|TSX|LON)\s*:\s*([A-Z][A-Z0-9.\-]{0,6})\)")
-MS_RE = re.compile(r"Morgan Stanley|모건스탠리|모건 스탠리", re.I)
+MS_RE = re.compile(r"Berkshire|Buffett|Duquesne|Druckenmiller|버크셔|버핏|드러켄밀러|듀케인", re.I)
+B_RE = re.compile(r"Berkshire|Buffett|버크셔|버핏", re.I)
 
 
 def build_news(cache):
@@ -461,10 +602,11 @@ def build_news(cache):
             k = re.sub(r"\W+", "", title.lower())[:120]
             if not k or k in store:
                 continue
-            # 제목에서 모건스탠리가 '주어'인 매매 기사만 남김
+            # 제목에서 버크셔·버핏·듀케인·드러켄밀러가 '주어'인 매매 기사만 남김
             if not MS_RE.search(title) or ANALYST_RE.search(title) or not OWN_RE.search(title):
                 continue
-            ms_pos = MS_RE.search(title).start()
+            mm = MS_RE.search(title)
+            ms_pos = mm.start()
             b = BUY_RE.search(title, ms_pos)
             s = SELL_RE.search(title, ms_pos)
             if not b and not s:
@@ -476,7 +618,8 @@ def build_news(cache):
             tm = TICKER_RE.search(title) or TICKER2_RE.search(title)
             nm = NAME_RE.search(title) or NAME2_RE.search(title)
             store[k] = {"d": d, "src": "news", "act": act, "t": title, "u": link, "p": src, "lang": lang,
-                        "tk": tm.group(1) if tm else "", "n": nm.group(1).strip() if nm else ""}
+                        "tk": tm.group(1) if tm else "", "n": nm.group(1).strip() if nm else "",
+                        "by": "B" if B_RE.search(mm.group(0)) else "D"}
             got += 1
         time.sleep(1)
     cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
@@ -757,6 +900,13 @@ def merge_cusip_changes(f13):
         e = cands.pop(0)
         h["ps"], h["pv"], h["pw"] = e["ps"], e["pv"], e["pw"]
         h["oc"] = e["c"]                    # 예전 증권번호
+        hb = h.setdefault("by", {})
+        for k, v in (e.get("by") or {}).items():
+            if k in hb:
+                hb[k]["ps"], hb[k]["pw"] = v["ps"], v["pw"]
+                hb[k]["st"] = _st(hb[k]["s"], hb[k]["ps"])
+            else:
+                hb[k] = v
         h["st"] = "add" if h["s"] > h["ps"] * 1.0005 else "cut" if h["s"] < h["ps"] * 0.9995 else "hold"
         merged.add(id(e))
     if merged:
@@ -788,14 +938,14 @@ def aggregate(f13, g_events, news, cmap):
             continue
         a = slot(h["c"], h["n"], tk)
         a["f13"] = {"st": h["st"], "ds": h["s"] - h["ps"], "dv": h["v"] - h["pv"], "tv": h.get("tv", 0),
-                    "w": h["w"], "pw": h["pw"]}
+                    "w": h["w"], "pw": h["pw"], "by": h.get("by", {})}
         if h["st"] in ("new", "add"):
             a["buy"] += 1
         else:
             a["sell"] += 1
     for e in g_events:
-        key = e["c"] or e["n"]
-        a = slot(key, e["n"], cmap.get(e["c"], ""))
+        key = e["c"] or tk2cusip.get(e.get("tk", "")) or ("T:" + e["tk"] if e.get("tk") else e["n"])
+        a = slot(key, e["n"], cmap.get(e["c"], "") or e.get("tk", ""))
         a["g"].append(e)
         if e["act"] == "buy":
             a["buy"] += 1
@@ -839,6 +989,11 @@ def main():
     cmap = load_json(CUSIP_FILE, {})
     status = {"lastChecked": NOW.strftime("%Y-%m-%d %H:%M UTC"), "ok": True, "errors": []}
     old = load_json(DATA_FILE, {})
+    if old.get("schema") != SCHEMA:          # 추적 기관이 바뀌면 예전 기관의 기록은 버림
+        for k in ("g", "news", "guru_hist", "f4"):
+            cache.pop(k, None)
+        old = {}
+        log("추적 기관 변경: 예전 13G·뉴스·대가 기록 초기화")
 
     try:
         f13, changed13 = build_13f(cache)
@@ -872,7 +1027,7 @@ def main():
     for h in f13["holdings"] + f13["exits"]:
         h["tk"] = cmap.get(h["c"], "")
     for e in g_events:
-        e["tk"] = cmap.get(e["c"], "")
+        e["tk"] = cmap.get(e["c"], "") or e.get("tk", "")
     merge_cusip_changes(f13)
     for h in f13["holdings"] + f13["exits"]:
         h["tv"] = trade_value(h)

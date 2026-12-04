@@ -8,9 +8,9 @@
   · 조엘 그린블랫  : 마법공식 — 이익수익률(EBIT/기업가치)과 자본수익률(ROC) 순위의 합
   · 스탠리 드러켄밀러: 강한 주가 추세(모멘텀·200일선 위), 매출·이익 성장과 그 가속, 큰손 자금 유입
 
-대상: 모건스탠리 13F 보유 종목 중 미국 상장 일반 기업, 시가총액 50억 달러 이상
+대상: 버크셔 해서웨이·듀케인 패밀리 오피스 13F 보유 종목 중 미국 상장 일반 기업, 시가총액 10억 달러 이상
 재무: SEC XBRL frames (공식, 전 상장사 일괄)
-주가 추세: 모건스탠리 13F의 최근 5개 분기말 가격(공식 자료)
+주가 추세: 두 기관 13F의 최근 5개 분기말 가격(공식 자료)
 """
 import math
 import time
@@ -19,7 +19,7 @@ from datetime import timedelta
 import update as U
 
 FUND_FILE = U.os.path.join(U.ROOT, "fundamentals.json")
-MIN_MC = 5000            # 백만 달러 (= 50억 달러)
+MIN_MC = 1000            # 백만 달러 (= 10억 달러)
 NOW = U.NOW
 
 DUR = {  # 기간(연간) 항목: 이름 → 후보 개념들(앞쪽 우선)
@@ -370,31 +370,40 @@ def load_13f_prices(f13):
     prv = {h["c"]: h["pv"] / h["ps"] for h in f13["holdings"] + f13["exits"] if h["ps"]}
     lp, pp = f13["latest"].get("period"), f13["prev"].get("period")
     store[lp], store[pp] = {k: round(v, 4) for k, v in cur.items()}, {k: round(v, 4) for k, v in prv.items()}
-    lst = [f for f in U.list_filings("13F-HR", max_pages=1) if f.get("filing-type") == "13F-HR"]
+    skip = set()
+    for fl in f13.get("filers") or []:
+        skip.add(fl["latest"].get("acc")); skip.add(fl["prev"].get("acc"))
+    for p in list(store):                  # 예전 형식(다른 기관) 기록은 버림
+        if p not in (lp, pp) and not (isinstance(store[p], dict) and "_accs" in store[p]):
+            del store[p]
     periods = [lp, pp]
     t0 = time.time()
-    for f in lst:
-        if len(periods) >= 5 or time.time() - t0 > 240:
-            break
-        acc = f["accession-number"]
-        if acc in (f13["latest"].get("acc"), f13["prev"].get("acc")):
-            continue
-        known = next((p for p, v in store.items() if isinstance(v, dict) and v.get("_acc") == acc), None)
-        if known:
-            if known not in periods:
-                periods.append(known)
-            continue
-        try:
-            q = U.parse_13f(acc)
-        except Exception as e:
-            U.log(f"대가: 지난 13F 읽기 실패 {acc}: {e}")
-            continue
-        if not q["period"] or q["period"] in periods:
-            continue
-        d = {c: round(x["v"] / x["s"], 4) for c, x in q["rows"].items() if x["s"]}
-        d["_acc"] = acc
-        store[q["period"]] = d
-        periods.append(q["period"])
+    for fl in U.FILERS:
+        lst = [f for f in U.list_filings("13F-HR", max_pages=1, cik=fl["cik"]) if f.get("filing-type") == "13F-HR"]
+        got = 2
+        for f in lst:
+            if got >= 5 or time.time() - t0 > 240:
+                break
+            acc = f["accession-number"]
+            if acc in skip:
+                continue
+            known = next((p for p, v in store.items() if isinstance(v, dict) and acc in v.get("_accs", [])), None)
+            if known:
+                periods.append(known); got += 1
+                continue
+            try:
+                q = U.parse_13f(acc, fl["cik"])
+            except Exception as e:
+                U.log(f"대가: 지난 13F 읽기 실패 {acc}: {e}")
+                continue
+            if not q["period"] or q["period"] in (lp, pp):
+                continue
+            d = store.setdefault(q["period"], {"_accs": []})
+            for c, x in q["rows"].items():
+                if x["s"]:
+                    d.setdefault(c, round(x["v"] / x["s"], 4))
+            d["_accs"].append(acc)
+            periods.append(q["period"]); got += 1
     periods = sorted(set(periods), reverse=True)[:5]
     for p in [p for p in store if p not in periods]:
         del store[p]
@@ -637,7 +646,7 @@ def build(f13, sector_names, cache=None):
             sc = 30 * p_mom[i] + 10 * p_r6[i] + 20 * p_rg[i] + 15 * p_acc[i] + 15 * p_eg1[i]
             sc += 10 if m["above200"] else (0 if m["above200"] is False else 5)
             if it["h"].get("tv", 0) > 0:
-                sc = min(100, sc + 3)            # 큰손(모건스탠리) 자금 유입
+                sc = min(100, sc + 3)            # 큰손(버크셔·듀케인) 자금 유입
             S["d"] = round(sc, 1)
             mo = m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"]
             lab = ("1년" if m["r12"] is not None else "6개월" if m["r6"] is not None else "3개월") + \
@@ -710,7 +719,7 @@ def build(f13, sector_names, cache=None):
                     "S": it["S"] if it else {}, "t": it.get("total") if it else None, "va": it.get("val") if it else None,
                     "rank": it.get("rank") if it else None,
                     "all": verdict_total(it),
-                    "out": None if it else "분석 대상에서 빠짐(시총 50억 달러 미만·자료 없음 등)",
+                    "out": None if it else "분석 대상에서 빠짐(시총 10억 달러 미만·자료 없음 등)",
                 })
             review.sort(key=lambda x: (min(x["was"].values()), x["tk"]))
         changed = (not prev) or prev.get("top") != snap["top"] or prev.get("by") != snap["by"] \
