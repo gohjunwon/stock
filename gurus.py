@@ -360,7 +360,7 @@ def load_daily_prices():
 
 
 # ---------------------------------------------------------------- 13F 분기말 주가 이력 (공식 자료)
-Q13_FILE = U.os.path.join(U.ROOT, "prices13f.json")
+Q13_FILE = U.os.path.join(U.ROOT, "prices13f.json")   # 기관별 지난 13F 분기말 주가(공시번호 _accs 로 한 번만 읽음)
 
 
 def load_13f_prices(f13):
