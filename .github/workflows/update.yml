@@ -33,13 +33,14 @@ jobs:
       - name: 자료 수집
         env:
           SEC_UA: ${{ secrets.SEC_UA }}
+          POLYGON_KEY: ${{ secrets.POLYGON_KEY }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then python update.py --force; else python update.py; fi
       - name: 저장
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data.json status.json cache.json cusip_map.json sector_map.json fundamentals.json prices.json prices13f.json
+          git add data.json status.json cache.json cusip_map.json sector_map.json fundamentals.json prices.json prices13f.json prices_daily.json
           git diff --staged --quiet && exit 0
           git commit -q -m "자료 갱신 $(date -u '+%Y-%m-%d %H:%M UTC')"
           for i in 1 2 3; do

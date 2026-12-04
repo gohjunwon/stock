@@ -318,6 +318,7 @@ const GURU = {
   gr: {n:'조엘 그린블랫', s:'그린블랫', d:'마법공식 — 좋은 사업(자본수익률)을 싼 값(이익수익률)에.', r:['이익수익률 = 영업이익 ÷ (시가총액 + 장기부채 − 현금)', '자본수익률 = 영업이익 ÷ (순운전자본 + 순유형자산)', '두 순위를 반씩 합산', '금융·부동산·유틸리티 제외']},
 };
 const GK = ['b','d','l','g','gr'];
+const fmtD = d => d ? (+d.slice(5,7)) + '/' + (+d.slice(8,10)) : '-';
 const yf = tk => tk ? `<a class="ext src" href="https://finance.yahoo.com/quote/${encodeURIComponent(String(tk).replace('.','-'))}" target="_blank" rel="noopener">야후</a>` : '';
 const VB = {buy:['매수','buy'], hold:['관망','mix'], sell:['매도','sell'], na:['해당없음','mix']};
 let GSEL = 'all';
@@ -325,6 +326,10 @@ const pctTxt = (v, d=0) => v==null ? '-' : (v*100).toFixed(d) + '%';
 function guruCard(x, i, key){
   const ms = x.ms && x.ms!=='hold' ? badge(ST[x.ms][0], ST[x.ms][1]) : '';
   const big = key ? x.S[key] : x.t;
+  const px = x.px || {};
+  const pxLine = px.now != null
+    ? `<div class="kv" style="margin-top:4px"><span>주가 <b>${fmtD(D.gurus.baseDate)} $${px.b} → ${fmtD(D.gurus.priceDate)} $${px.now}</b></span><span>분석 기준 이후 <b class="${px.chg>0?'up':'dn'}">${px.chg>0?'+':''}${(px.chg*100).toFixed(1)}%</b></span></div>`
+    : `<div class="kv" style="margin-top:4px"><span>주가 <b>${fmtD(D.gurus.baseDate)} $${px.b ?? '-'}</b></span><span class="src">현재 주가 미연결</span></div>`;
   const split = !key && x.va != null ? `<div class="kv" style="margin-top:4px"><span>가치 4명 평균 <b>${Math.round(x.va)}</b></span><span>추세(드러켄밀러) <b>${Math.round(x.S.d)}</b></span>${x.fp?`<span>실적 기준 <b>${esc(x.fp)}</b></span>`:''}</div>` : (x.fp ? `<div class="kv" style="margin-top:4px"><span>실적 기준 <b>${esc(x.fp)}</b></span></div>` : '');
   const bars = `<div class="gbars">${GK.map(k => `<div class="gb">${GURU[k].s}<i><b style="width:${x.S[k]||0}%"></b></i>${x.S[k]!=null?Math.round(x.S[k]):'—'}</div>`).join('')}</div>`;
   const whys = (key ? [key] : GK.filter(k => x.why[k])).map(k => `<div><b>${GURU[k].s}</b> ${esc(x.why[k]||'평가 대상 아님')}</div>`).join('');
@@ -332,7 +337,7 @@ function guruCard(x, i, key){
       ${!key ? `<span class="badge b-${x.ag>=4?'buy':'mix'}">${x.ag}명 동의</span>` : ''}${ms}${yf(x.tk)}<span class="right score">${big!=null?big.toFixed(0):'-'}<span class="src" style="margin-left:4px">점</span></span></div>
     <div class="nm">${esc(x.n)} · ${esc(x.sec)} · 시총 ${capM(x.mc)}</div>
     <div class="kv"><span>PER <b>${x.m.pe ?? '-'}</b></span><span>ROE <b>${pctTxt(x.m.roe)}</b></span><span>이익성장 <b>${pctTxt(x.m.eg3)}</b>/년</span><span>주가 <b class="${(x.m.mom||0)>0?'up':'dn'}">${x.m.mom!=null?(x.m.mom>0?'+':'')+pctTxt(x.m.mom):'-'}</b></span></div>
-    ${split}${bars}<div class="why">${whys}</div></div>`;
+    ${pxLine}${split}${bars}<div class="why">${whys}</div></div>`;
 }
 function reviewBox(G){
   if(!G.prevDate) return `<div class="philo"><b>지난 선정 종목 점검</b> — 다음 갱신부터, 이번에 뽑힌 종목이 각 투자자 관점에서 아직 매수인지 매도인지 여기에 나옵니다.</div>`;
@@ -346,7 +351,9 @@ function reviewBox(G){
     return `<div class="card"><div class="row1"><span class="rank" style="background:var(--sub)">${r.was[lk]}</span><span class="tk">${esc(r.tk)}</span>${yf(r.tk)}
         ${badge(lk==='all' ? ({buy:'매수 유지',hold:'관망',sell:'매도 전환'}[main]) : (VB[main][0] + (main==='buy'?' 유지':main==='sell'?' 전환':'')), VB[main][1])}
         <span class="right src">지금 ${r.rank ? r.rank + '위 · ' + Math.round(r.t) + '점' : (r.t!=null ? Math.round(r.t)+'점' : '순위 밖')}</span></div>
-      <div class="nm">${esc(r.n || r.out || '')}</div><div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${vb}</div></div>`;
+      <div class="nm">${esc(r.n || r.out || '')}</div>
+      ${r.pc != null ? `<div class="kv"><span>선정 때 <b>$${(+r.pp).toFixed(2)}</b> → 지금 <b>$${(+r.cp).toFixed(2)}</b></span><span>선정 후 <b class="${r.pc>0?'up':'dn'}">${r.pc>0?'+':''}${(r.pc*100).toFixed(1)}%</b></span></div>` : ''}
+      <div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">${vb}</div></div>`;
   }).join('');
   const nb = R.filter(r => (lk==='all'?r.all:r.v[lk]) === 'buy').length, ns = R.filter(r => (lk==='all'?r.all:r.v[lk]) === 'sell').length;
   return `<h2>지난 선정 종목 점검 · ${esc(kst(G.prevDate))} 선정분</h2>
@@ -365,7 +372,10 @@ function vGuru(){
     head = `<div class="philo"><b>${g.n}</b> — ${g.d}<ul style="margin:6px 0 0;padding-left:18px">${g.r.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
     list = (G.by[GSEL] || []).map((x,i) => guruCard(x, i, GSEL)).join('');
   }
-  return chips + head + `<h2>지금 TOP 10</h2>` + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>') + reviewBox(G)
+  const pxNote = G.priceDate
+    ? `<p class="note">주가: 분석 기준 ${fmtD(G.baseDate)}(13F 분기말) → 현재 ${fmtD(G.priceDate)} 종가. PER·시가총액 등도 현재 주가로 계산했습니다.</p>`
+    : `<div class="philo"><b>현재 주가 미연결</b> — 지금은 13F 분기말(${fmtD(G.baseDate)}) 가격만 있어 '그 뒤 얼마나 변했는지'를 보여 줄 수 없습니다. [안내] 탭의 '현재 주가 연결'을 한 번 해 주세요(무료).</div>`;
+  return chips + head + pxNote + `<h2>지금 TOP 10</h2>` + (list || '<div class="empty">조건을 통과한 종목이 없습니다.</div>') + reviewBox(G)
     + `<p class="note">대상: 모건스탠리 보유 미국 기업 중 시총 50억 달러 이상 ${G.universe.toLocaleString()}개 · 재무 SEC 공식 분기 자료(최근 4개 분기 합계, 최신 분기 확인 ${esc(kst(G.fundChecked))}) · 주가 추세는 ${G.dailyPrice ? G.dailyPrice.toLocaleString() + '개 최근 일봉, 나머지 ' : ''}13F 분기말 가격(${(G.q13||[]).length}개 분기) · 계산 ${esc(kst(G.asOf))}<br>
       규칙으로 흉내 낸 것이지 실제 그 투자자가 고른 종목이 아닙니다. 투자 판단은 본인 책임입니다.</p>`;
 }
@@ -390,6 +400,11 @@ function vInfo(){
       · Repository access: <b>Only select repositories → stock</b><br>· Permissions → Repository permissions → <b>Actions: Read and write</b>, <b>Contents: Read-only</b><br>· 만든 토큰(github_pat_…)을 아래에 붙여 넣기</li>
     <li>토큰은 <b>이 기기 브라우저에만</b> 저장되고 GitHub 외에는 어디에도 보내지 않습니다. 다른 기기에서는 따로 한 번 넣어야 합니다.</li></ul>
     <div class="tok"><input id="tok" type="password" placeholder="github_pat_… 붙여 넣기" autocomplete="off"><button id="tok-save">저장</button>${has ? '<button id="tok-del" style="background:none;color:var(--ink)">삭제</button>' : ''}</div></div>
+    <div class="card note"><b>현재 주가 연결 (무료, 한 번만)</b> ${D.gurus && D.gurus.priceDate ? '<span class="badge b-buy">연결됨 · ' + fmtD(D.gurus.priceDate) + ' 종가</span>' : '<span class="badge b-mix">미연결</span>'}
+    <ul><li><a class="ext" href="https://massive.com" target="_blank" rel="noopener">massive.com</a>(옛 Polygon)에서 무료 가입 → 로그인 후 <b>API Keys</b> 메뉴의 키를 복사</li>
+    <li>GitHub의 <b>stock</b> 저장소 → <b>Settings</b> → 왼쪽 <b>Secrets and variables</b> → <b>Actions</b> → <b>New repository secret</b></li>
+    <li>Name에 <b>POLYGON_KEY</b>, Secret에 복사한 키를 붙여 넣고 <b>Add secret</b></li>
+    <li>이 사이트에서 [지금 갱신]을 누르면 미국 전 종목 최근 종가를 받아 '분석 기준 이후 주가 변화'와 '선정 후 주가 변화'가 나옵니다.</li></ul></div>
     <div class="card note"><b>자료 출처 (AI 사용 없음)</b><ul>
     <li><b>SEC 13F</b> — 분기마다 내는 보유 종목 전체 목록. 최신 <a class="ext" href="${esc(l.url)}" target="_blank">${l.period} 기준(${l.filed} 제출)</a>을 직전 <a class="ext" href="${esc(p.url)}" target="_blank">${p.period} 기준</a>과 비교해 신규·확대·축소·전량매도를 계산합니다. 옵션(풋·콜)과 채권은 뺐습니다. 매매액은 주식 수 변화 × 주가로 계산해 주가 상승 효과를 뺐고, 증권번호만 바뀐 종목(회사 재편 등)은 같은 티커끼리 합쳤습니다.</li>
     <li><b>SEC 13G·13D</b> — 한 회사 지분 5% 이상을 갖거나 바뀌면 수시로 내는 신고. 최근 2달치를 보여 주고, 직전 신고보다 지분율이 늘면 매수, 줄면 매도로 표시합니다.</li>

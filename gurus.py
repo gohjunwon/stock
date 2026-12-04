@@ -19,7 +19,6 @@ from datetime import timedelta
 import update as U
 
 FUND_FILE = U.os.path.join(U.ROOT, "fundamentals.json")
-PRICE_FILE = U.os.path.join(U.ROOT, "prices.json")
 MIN_MC = 5000            # 백만 달러 (= 50억 달러)
 NOW = U.NOW
 
@@ -167,60 +166,57 @@ def annual_list(f, key, years):
     return [A.get(str(y)) for y in years]
 
 
-# ---------------------------------------------------------------- 주가 (Stooq 공개 CSV)
-def stooq_symbol(tk):
-    return tk.lower().replace(".", "-").replace("/", "-") + ".us"
+# ---------------------------------------------------------------- 현재 주가: Polygon(Massive) 무료 키, 전 종목 하루 종가 1회 요청
+DAILY_FILE = U.os.path.join(U.ROOT, "prices_daily.json")
 
 
-def load_prices(tickers, budget_sec=150):
-    """하루 한 번(평일) 종목별 일봉을 받아 지표만 저장합니다."""
-    pf = U.load_json(PRICE_FILE, {})
-    today = NOW.strftime("%Y-%m-%d")
-    stale = [t for t in tickers if pf.get(t, {}).get("got") != today]
-    t0, n, fail = time.time(), 0, 0
-    for tk in stale:
-        if time.time() - t0 > budget_sec:
-            break
-        try:
-            r = U.WEB.get(f"https://stooq.com/q/d/l/?s={stooq_symbol(tk)}&i=d", timeout=20)
-            txt = r.text
-        except Exception:
-            fail += 1
-            if fail >= 5 and n == 0:
-                break
+def tkey(t):
+    return U.re.sub(r"[^A-Z0-9]", "", (t or "").upper())
+
+
+def load_daily_prices():
+    """POLYGON_KEY(깃허브 비밀값)가 있으면 가장 최근 거래일의 미국 전 종목 종가를 받습니다. 없으면 빈 값."""
+    cached = U.load_json(DAILY_FILE, {})
+    key = U.os.environ.get("POLYGON_KEY", "").strip()
+    if not key:
+        return cached if cached.get("px") else {}
+    have = cached.get("date", "")
+    day = NOW.date()
+    tries = 0
+    for back in range(0, 8):
+        d = day - timedelta(days=back)
+        if d.weekday() >= 5:
             continue
-        if "limit" in txt.lower()[:200]:
-            U.log("대가: Stooq 하루 한도에 걸림 → 남은 종목은 다음에")
+        ds = d.strftime("%Y-%m-%d")
+        if ds <= have or tries >= 3:
             break
-        rows = [l.split(",") for l in txt.strip().splitlines()[1:] if l.count(",") >= 4]
-        closes = []
-        for p in rows[-260:]:
+        tries += 1
+        js = None
+        for host in ("api.polygon.io", "api.massive.com"):
             try:
-                closes.append((p[0], float(p[4])))
-            except ValueError:
-                pass
-        if len(closes) < 60:
-            fail += 1
-            pf[tk] = {"got": today, "none": 1}
-            if fail >= 5 and n == 0:
-                U.log("대가: Stooq 응답 없음 → 13F 분기말 주가로 대신 (응답 앞부분: " + U.re.sub(r"\s+", " ", txt[:80]) + ")")
-                break
-            continue
-        c = [x[1] for x in closes]
-        last = c[-1]
-
-        def ret(k):
-            return round(last / c[-k - 1] - 1, 4) if len(c) > k else None
-        pf[tk] = {"got": today, "d": closes[-1][0], "p": last,
-                  "ma200": round(sum(c[-200:]) / len(c[-200:]), 4), "ma50": round(sum(c[-50:]) / 50, 4),
-                  "r3": ret(63), "r6": ret(126), "r12": ret(250) if len(c) > 250 else ret(len(c) - 1),
-                  "hi": max(c[-250:])}
-        n += 1
-        time.sleep(0.25)
-    U.save_json(PRICE_FILE, pf)
-    have = sum(1 for t in tickers if pf.get(t, {}).get("p"))
-    U.log(f"대가: 주가 새로 {n}개, 보유 {have}/{len(tickers)}개 ({time.time() - t0:.0f}초)")
-    return pf
+                r = U.WEB.get(f"https://{host}/v2/aggs/grouped/locale/us/market/stocks/{ds}",
+                              params={"adjusted": "true", "apiKey": key}, timeout=60)
+                if r.status_code == 429:
+                    time.sleep(13)
+                    r = U.WEB.get(f"https://{host}/v2/aggs/grouped/locale/us/market/stocks/{ds}",
+                                  params={"adjusted": "true", "apiKey": key}, timeout=60)
+                if r.status_code in (401, 403):
+                    U.log(f"현재 주가: 키가 맞지 않거나 권한 없음 ({r.status_code})")
+                    return cached if cached.get("px") else {}
+                if r.status_code == 200:
+                    js = r.json()
+                    break
+            except Exception as e:
+                U.log(f"현재 주가 오류({host}): {e.__class__.__name__}")
+        rows = (js or {}).get("results") or []
+        if rows:
+            px = {tkey(x.get("T")): x.get("c") for x in rows if x.get("T") and x.get("c")}
+            cached = {"date": ds, "px": px, "got": NOW.strftime("%Y-%m-%d %H:%M UTC")}
+            U.save_json(DAILY_FILE, cached)
+            U.log(f"현재 주가: {ds} 종가 {len(px)}개 종목")
+            break
+        time.sleep(12.5)                       # 무료 키는 분당 5회
+    return cached if cached.get("px") else {}
 
 
 # ---------------------------------------------------------------- 13F 분기말 주가 이력 (공식 자료)
@@ -335,7 +331,12 @@ def build(f13, sector_names, cache=None):
     if not rows:
         return None
     fund, meta = load_fundamentals({r["cik"] for r in rows})
-    prices = {}      # Stooq는 GitHub 서버에서 가격 대신 웹페이지를 돌려줘 쓰지 않음 → 13F 분기말 가격 사용
+    try:
+        daily = load_daily_prices()
+    except Exception as e:
+        U.log(f"현재 주가 실패: {e}")
+        daily = {}
+    dpx, ddate = daily.get("px", {}), daily.get("date")
     try:
         qhist, qperiods = load_13f_prices(f13)
     except Exception as e:
@@ -358,14 +359,17 @@ def build(f13, sector_names, cache=None):
             continue
         # 현재 시가총액: 13F 시총 × (오늘 주가 / 분기말 주가)
         p13 = h["v"] / h["s"] if h["s"] else None
-        pr = prices.get(h["tk"], {})
+        pr = {}
         mc = h["mc"] * 1e6
         price_src = "13F"
-        if pr.get("p") and p13:
-            ratio = pr["p"] / p13
-            if 0.2 < ratio < 5:
-                mc *= ratio
+        now_px = dpx.get(tkey(h["tk"]))
+        if now_px and p13:
+            ratio = now_px / p13
+            if 0.2 < ratio < 5:          # 그 밖이면 주식분할 등으로 보고 쓰지 않음
+                mc *= ratio              # 시가총액·PER·PBR 등을 현재 주가로
                 price_src = "daily"
+            else:
+                now_px = None
         cfo_a = annual_list(f, "cfo", ann_years)
         capex_a = annual_list(f, "capex", ann_years)
         cfo = next((x for x in reversed(cfo_a) if x is not None), None)
@@ -407,10 +411,12 @@ def build(f13, sector_names, cache=None):
             "ey": oi_last / (mc + ltd - cash) if (oi_last is not None and mc + ltd - cash > 0) else None,
             "netcash": (cash - ltd) / mc if ltd_known else None,
             "r6": pr.get("r6"), "r12": pr.get("r12"), "r3": pr.get("r3"),
-            "above200": (pr["p"] > pr["ma200"]) if pr.get("p") and pr.get("ma200") else None,
+            "above200": None,
             "graham": math.sqrt(22.5 * ni_last * eq) / mc if (ni_last > 0 and eq > 0) else None,
         }
-        if price_src != "daily" and qhist:
+        m["p13"], m["now"] = p13, now_px if price_src == "daily" else None
+        m["chg"] = (now_px / p13 - 1) if (m["now"] and p13) else None
+        if qhist:
             qm = q_momentum(h["c"], qhist)                    # 일봉이 없으면 13F 분기말 가격으로
             m["r3"], m["r6"], m["r12"] = qm.get("r3"), qm.get("r6"), qm.get("r12")
             m["above200"] = qm.get("above")
@@ -506,7 +512,8 @@ def build(f13, sector_names, cache=None):
                 "fp": it.get("fp"),
                 "m": {"roe": r(m["roe"]), "pe": r(m["pe"], 1), "pb": r(m["pb"], 2), "peg": r(m["peg"], 2),
                       "eg3": r(m["eg3"]), "rg1": r(m["rg1"]), "mom": r(m["r12"] if m["r12"] is not None else m["r6"] if m["r6"] is not None else m["r3"])},
-                "ms": h.get("st"), "tv": h.get("tv", 0)}
+                "ms": h.get("st"), "tv": h.get("tv", 0),
+                "px": {"b": r(m["p13"], 2), "now": r(m["now"], 2), "chg": r(m["chg"], 4)}}
 
     ranked = sorted([it for it in items if it["total"] is not None], key=lambda it: -it["total"])
     for r_, it in enumerate(ranked):
@@ -521,6 +528,8 @@ def build(f13, sector_names, cache=None):
     review, prev_date = [], None
     snap = {"date": NOW.strftime("%Y-%m-%d %H:%M UTC"), "top": [x["tk"] for x in top],
             "by": {k: [x["tk"] for x in v] for k, v in by.items()}}
+    snap["px"] = {x["tk"]: (x["px"]["now"] or x["px"]["b"]) for x in top + [y for v in by.values() for y in v]}
+    snap["pxd"] = ddate if dpx else f13["latest"].get("period")
     if cache is not None:
         hist = cache.setdefault("guru_hist", [])
         prev = hist[-1] if hist else None
@@ -538,8 +547,12 @@ def build(f13, sector_names, cache=None):
                 v = {}
                 for k in ("b", "d", "l", "g", "gr"):
                     v[k] = verdict(it, k)
+                pick_px = (prev.get("px") or {}).get(tk)
+                cur_px = (it["m"]["now"] or it["m"]["p13"]) if it else None
                 review.append({
                     "tk": tk, "n": it["h"]["n"] if it else "", "was": was, "v": v,
+                    "pp": pick_px, "cp": cur_px, "pd": prev.get("pxd"),
+                    "pc": round(cur_px / pick_px - 1, 4) if (pick_px and cur_px) else None,
                     "S": it["S"] if it else {}, "t": it.get("total") if it else None, "va": it.get("val") if it else None,
                     "rank": it.get("rank") if it else None,
                     "all": verdict_total(it),
@@ -551,8 +564,9 @@ def build(f13, sector_names, cache=None):
         if changed:
             hist.append(snap)
             del hist[:-30]
-    daily = sum(1 for it in items if it["ps"] == "daily")
-    return {"asOf": NOW.strftime("%Y-%m-%d %H:%M UTC"), "universe": len(items), "dailyPrice": daily,
+    n_daily = sum(1 for it in items if it["ps"] == "daily")
+    return {"asOf": NOW.strftime("%Y-%m-%d %H:%M UTC"), "universe": len(items), "dailyPrice": n_daily,
+            "priceDate": ddate if dpx else None, "baseDate": f13["latest"].get("period"),
             "fundChecked": meta.get("checked"), "fundFull": meta.get("day"),
             "years": years, "q13": qperiods, "top": top, "by": by, "review": review, "prevDate": prev_date}
 
