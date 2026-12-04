@@ -1,35 +1,24 @@
 {
- "lastChecked": "2026-12-04 13:18 UTC",
+ "lastChecked": "2026-12-04 13:30 UTC",
  "ok": true,
  "errors": [],
- "seconds": 64,
+ "seconds": 35,
  "counts": {
   "holdings": 7708,
   "exits": 772,
   "g13": 54,
-  "news": 26,
+  "news": 27,
   "tickers": 17874
  },
  "log": [
-  "[13:18:22] 13F: 새 분기 공시 없음 → 기존 계산 재사용",
-  "[13:18:54] SC 13G: 목록 100건",
-  "[13:18:54] SC 13D: 목록 100건",
-  "[13:18:55] SCHEDULE 13G: 목록 200건",
-  "[13:18:55] SCHEDULE 13D: 목록 3건",
-  "[13:18:55] 13G/13D: 새로 읽은 공시 0건, 보관 118건",
-  "[13:19:06] 뉴스 오류(모건스탠리 지분 매도): ParseError",
-  "[13:19:08] 뉴스: 새 기사 0건, 최근 2달 보관 26건",
-  "[13:19:08] 섹터 비중: 정보기술 26.4%, ETF·펀드 25.4%, 금융 8.6%, 산업재 7.4%, 경기소비재 7.0%, 헬스케어 6.6%",
-  "[13:19:09] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2022.json",
-  "[13:19:09] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2023.json",
-  "[13:19:10] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2024.json",
-  "[13:19:11] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/SalesRevenueNet/USD/CY2025.json",
-  "[13:19:18] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q1I.json",
-  "[13:19:20] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q2I.json",
-  "[13:19:21] SEC 404: https://data.sec.gov/api/xbrl/frames/us-gaap/LongTermDebtAndFinanceLeaseObligations/USD/CY2026Q3I.json",
-  "[13:19:24] 대가: SEC 재무 948개 회사 (16초)",
-  "[13:19:25] 대가: Stooq 응답 없음 → 13F 분기말 주가로 대신 (응답 앞부분: <!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"no)",
-  "[13:19:25] 대가: 주가 새로 0개, 보유 0/1012개 (1초)",
-  "[13:19:25] 대가: 13F 분기말 주가 5개 분기 (2026-09-30, 2026-06-30, 2026-03-31, 2025-12-31, 2025-09-30)"
+  "[13:30:02] 13F: 새 분기 공시 없음 → 기존 계산 재사용",
+  "[13:30:02] SC 13G: 목록 100건",
+  "[13:30:21] SC 13D: 목록 100건",
+  "[13:30:21] SCHEDULE 13G: 목록 200건",
+  "[13:30:21] SCHEDULE 13D: 목록 3건",
+  "[13:30:21] 13G/13D: 새로 읽은 공시 0건, 보관 118건",
+  "[13:30:36] 뉴스: 새 기사 1건, 최근 2달 보관 27건",
+  "[13:30:36] 섹터 비중: 정보기술 26.4%, ETF·펀드 25.4%, 금융 8.6%, 산업재 7.4%, 경기소비재 7.0%, 헬스케어 6.6%",
+  "[13:30:36] 대가: 13F 분기말 주가 5개 분기 (2026-09-30, 2026-06-30, 2026-03-31, 2025-12-31, 2025-09-30)"
  ]
 }
