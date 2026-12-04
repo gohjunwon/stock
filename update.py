@@ -413,8 +413,24 @@ SELL_RE = re.compile(r"\b(sells?|sold|trims?|trimmed|cuts?|reduces?|reduced|lowe
                      r"dumps?|exits?|exited|unloads?|offloads?|divests?|slashes?|pares?)\b|매도|처분|팔|지분 축소|지분 줄|"
                      r"비중 축소|순매도|전량", re.I)
 # 증권사로서의 '목표주가·투자의견'(보유 변화가 아님)은 제외
-ANALYST_RE = re.compile(r"price target|target price|upgrade|downgrade|\brating\b|overweight|underweight|equal[- ]weight|"
-                        r"reiterat|initiates? coverage|outlook|forecast|목표가|목표주가|투자의견|상향|하향 조정|리포트", re.I)
+ANALYST_RE = re.compile(r"target|upgrade|downgrade|\brating\b|overweight|underweight|equal[- ]weight|reiterat|coverage|"
+                        r"outlook|forecast|to buy|buy list|stocks? to|\bpicks?\b|\bnames\b|\bsays?\b|\bsees?\b|recommend|"
+                        r"director|\bceo\b|executive|insider|employee|임원|bullish|bearish|\bbest\b|\btop\b|strategist|analyst|economist|\bcall\b|\?|"
+                        r"목표가|목표주가|투자의견|상향|하향|리포트|보고서|전망|추천|애널리스트|분석", re.I)
+# 실제 지분·주식 보유를 뜻하는 낱말이 있어야 매매 기사로 인정
+OWN_RE = re.compile(r"stake|shares of|\bshares\b|position|holding|\binterest in|지분|보유|주식 \d|만주|대량보유", re.I)
+NAME_RE = re.compile(r"(?:stake|shares|position|holdings?|interest) (?:in|of) (.+?)(?:\s*\(|\s+to\s|\s+above|\s+below|\s+after|"
+                     r"\s+following|\s+as\s|\s+by\s|\s+-\s|,|$)", re.I)
+NAME2_RE = re.compile(r"(?:raises|lifts|boosts|increases|cuts|reduces|trims|lowers|sells|buys|acquires|ups)\s+(?:its\s+)?"
+                      r"(.+?)\s+(?:voting\s+)?(?:stake|holding|shares|position)", re.I)
+TICKER2_RE = re.compile(r"\(([A-Z]{2,5})\)")
+SUFFIX_RE = re.compile(r"\b(inc|incorporated|corp|corporation|co|company|plc|se|sa|ag|nv|ltd|limited|group|holdings?|"
+                       r"the|class [a-c]|cl [a-c]|com|new|del|adr|ads|n\.v|s\.a)\b\.?", re.I)
+
+
+def norm_name(s):
+    s = SUFFIX_RE.sub(" ", s.lower().replace("&", " and "))
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
 TICKER_RE = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|AMEX|BATS|CBOE|OTC\w*|TSX|LON)\s*:\s*([A-Z][A-Z0-9.\-]{0,6})\)")
 MS_RE = re.compile(r"Morgan Stanley|모건스탠리|모건 스탠리", re.I)
 
@@ -445,7 +461,7 @@ def build_news(cache):
             if not k or k in store:
                 continue
             # 제목에서 모건스탠리가 '주어'인 매매 기사만 남김
-            if not MS_RE.search(title) or ANALYST_RE.search(title):
+            if not MS_RE.search(title) or ANALYST_RE.search(title) or not OWN_RE.search(title):
                 continue
             ms_pos = MS_RE.search(title).start()
             b = BUY_RE.search(title, ms_pos)
@@ -456,13 +472,14 @@ def build_news(cache):
                 act = "buy" if b.start() < s.start() else "sell"
             else:
                 act = "buy" if b else "sell"
-            tm = TICKER_RE.search(title)
+            tm = TICKER_RE.search(title) or TICKER2_RE.search(title)
+            nm = NAME_RE.search(title) or NAME2_RE.search(title)
             store[k] = {"d": d, "src": "news", "act": act, "t": title, "u": link, "p": src, "lang": lang,
-                        "tk": tm.group(1) if tm else ""}
+                        "tk": tm.group(1) if tm else "", "n": nm.group(1).strip() if nm else ""}
             got += 1
         time.sleep(1)
     cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
-    for k in [k for k, v in store.items() if v["d"] < cutoff]:
+    for k in [k for k, v in store.items() if v["d"] < cutoff or ANALYST_RE.search(v["t"]) or not OWN_RE.search(v["t"])]:
         del store[k]
     log(f"뉴스: 새 기사 {got}건, 최근 2달 보관 {len(store)}건")
     return sorted(store.values(), key=lambda x: x["d"], reverse=True)
@@ -560,7 +577,19 @@ def aggregate(f13, g_events, news, cmap):
             a["buy"] += 1
         elif e["act"] == "sell":
             a["sell"] += 1
+    name_idx = {}
+    for h in f13["holdings"] + f13["exits"]:
+        nn = norm_name(h["n"])
+        if len(nn) >= 4:
+            name_idx.setdefault(nn, h)
     for n in news:
+        if not n.get("tk") and n.get("n"):
+            nn = norm_name(n["n"])
+            h = name_idx.get(nn)
+            if h is None and len(nn) >= 5:
+                h = next((v for k, v in name_idx.items() if k.startswith(nn + " ") or nn.startswith(k + " ")), None)
+            if h is not None and cmap.get(h["c"]):
+                n["tk"] = cmap[h["c"]]
         if not n.get("tk"):
             continue
         key = tk2cusip.get(n["tk"], "T:" + n["tk"])
@@ -568,7 +597,12 @@ def aggregate(f13, g_events, news, cmap):
         a["news"].append(n)
         a["buy" if n["act"] == "buy" else "sell"] += 1
     out = []
+    only13 = sorted([a for a in agg.values() if not a["g"] and not a["news"]],
+                    key=lambda a: -abs(a["f13"]["dv"] if a["f13"] else 0))
+    drop = {id(a) for a in only13[1500:]}       # 13F만 있는 종목은 금액 변화 큰 1500개까지만
     for a in agg.values():
+        if id(a) in drop:
+            continue
         a["net"] = "buy" if a["buy"] > a["sell"] else "sell" if a["sell"] > a["buy"] else "mix"
         a["last"] = max([e["d"] for e in a["g"]] + [n["d"] for n in a["news"]] + [""])
         out.append(a)
