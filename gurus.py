@@ -99,8 +99,10 @@ def load_fundamentals(keep_ciks):
     keep = set(keep_ciks)
     t0 = time.time()
     Y, LQ = last_quarter_end()
+    tried = set(meta.get("tried", []))
     full = not data or meta.get("day", "") < (NOW - timedelta(days=7)).strftime("%Y-%m-%d") or \
-        any(c not in data for c in list(keep)[:50])
+        len(keep - tried) > 20          # 새로 대상에 든 회사가 많으면 전체 다시
+
     years = list(range(Y - 5, Y))                            # 연간: 최근 5개 연도
     qyears = list(range(Y - 3, Y + 1)) if full else [Y]       # 분기: 최근 4개 연도의 1~3분기 (빠른 확인은 올해만)
     ayears = years if full else [Y - 1]
@@ -127,7 +129,7 @@ def load_fundamentals(keep_ciks):
         for p in reversed(periods):
             _put(data, keep, _fetch(concepts, p), [key]); n += 1
     if full:
-        meta = {"day": NOW.strftime("%Y-%m-%d"), "v": 3}
+        meta = {"day": NOW.strftime("%Y-%m-%d"), "v": 3, "tried": sorted(keep)}
     meta.update({"checked": NOW.strftime("%Y-%m-%d %H:%M UTC"), "Y": Y, "LQ": LQ})
     U.save_json(FUND_FILE, {"_meta": meta, "d": data})
     U.log(f"대가: SEC 재무 {'전체' if full else '최근 분기'} 확인 {n}건, {len(data)}개 회사 ({time.time() - t0:.0f}초)")
