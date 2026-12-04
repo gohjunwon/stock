@@ -1,0 +1,49 @@
+name: 모건스탠리 자료 갱신
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'     # 30분마다 SEC 공시·뉴스 확인 (GitHub 사정으로 몇 분 밀릴 수 있음)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '13F를 새로 다시 계산'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['update.py', '.github/workflows/update.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ms-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -q requests
+      - name: 자료 수집
+        env:
+          SEC_UA: ${{ secrets.SEC_UA }}
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then python update.py --force; else python update.py; fi
+      - name: 저장
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.json status.json cache.json cusip_map.json
+          git diff --staged --quiet && exit 0
+          git commit -q -m "자료 갱신 $(date -u '+%Y-%m-%d %H:%M UTC')"
+          for i in 1 2 3; do
+            git pull -q --rebase -X theirs origin main && git push -q && exit 0
+            sleep 5
+          done
+          exit 1

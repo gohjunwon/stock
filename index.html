@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>모건스탠리 매매 추적</title>
+<style>
+:root{
+  --bg:#f4f5f7; --card:#fff; --ink:#15181d; --sub:#5f6672; --line:#e3e6eb;
+  --buy:#d6336c; --buy-bg:#fdecf2; --sell:#1c6fd1; --sell-bg:#e8f1fc; --mix:#7a7f88; --mix-bg:#eef0f3;
+  --accent:#0b2a4a;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#0f1216; --card:#181c22; --ink:#e9ecf1; --sub:#9aa2ad; --line:#2a3038;
+    --buy:#ff6b9a; --buy-bg:#3a1b27; --sell:#5aa2ff; --sell-bg:#17283d; --mix:#a3a9b2; --mix-bg:#262b33; --accent:#9cc3ff;}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--accent);color:#fff;padding:18px 16px 14px}
+@media (prefers-color-scheme: dark){header{background:#0b1a2c}}
+header h1{margin:0;font-size:20px;letter-spacing:-.3px}
+header .meta{margin-top:8px;font-size:12.5px;opacity:.9;display:grid;gap:2px}
+header button{margin-top:10px;background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:6px 12px;font-size:13px}
+nav{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:0 0 auto;background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;font-size:14.5px;color:var(--sub);font-weight:600}
+nav button.on{color:var(--ink);border-bottom-color:var(--ink)}
+main{max-width:900px;margin:0 auto;padding:12px 12px 40px}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+@media (max-width:560px){.summary{grid-template-columns:repeat(2,1fr)}}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--sub)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
+.tools input{flex:1 1 180px;min-width:0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:999px;padding:6px 12px;font-size:13px}
+.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.row1{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tk{font-weight:800;font-size:16px}
+.nm{color:var(--sub);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.b-buy{color:var(--buy);background:var(--buy-bg)} .b-sell{color:var(--sell);background:var(--sell-bg)} .b-mix{color:var(--mix);background:var(--mix-bg)}
+.src{font-size:11px;color:var(--sub);border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+.kv{display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
+.kv b{color:var(--ink);font-weight:600}
+.up{color:var(--buy)!important} .dn{color:var(--sell)!important}
+.ev{font-size:13px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+.ev a{color:inherit}
+.ev .d{color:var(--sub);font-variant-numeric:tabular-nums;margin-right:6px}
+.right{margin-left:auto}
+.more{display:block;width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:14px;margin-top:6px}
+h2{font-size:15px;margin:18px 2px 8px}
+.note{font-size:13px;color:var(--sub);line-height:1.65}
+.note li{margin-bottom:4px}
+.empty{color:var(--sub);text-align:center;padding:30px 0}
+.err{background:#fff3cd;color:#664d03;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:10px}
+a.ext{color:var(--accent)}
+@media (prefers-color-scheme: dark){a.ext{color:#9cc3ff}}
+</style>
+</head>
+<body>
+<header>
+  <h1>모건스탠리 매매 추적</h1>
+  <div class="meta">
+    <div id="m-check">자료 불러오는 중…</div>
+    <div id="m-13f"></div>
+    <div id="m-load"></div>
+  </div>
+  <button onclick="location.reload()">새로고침</button>
+</header>
+<nav id="tabs">
+  <button data-t="agg" class="on">최근 2달 합산</button>
+  <button data-t="buy">매수</button>
+  <button data-t="sell">매도</button>
+  <button data-t="hold">보유 종목</button>
+  <button data-t="feed">소식</button>
+  <button data-t="info">안내</button>
+</nav>
+<main id="app"><div class="empty">불러오는 중…</div></main>
+
+<script>
+let D = null, S = null, TAB = 'agg', Q = '', FILTER = 'all', LIMIT = 60;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function money(v){ if(v==null) return '-'; const a=Math.abs(v), s=v<0?'-':'';
+  if(a>=1e12) return s+'$'+(a/1e12).toFixed(2)+'T'; if(a>=1e9) return s+'$'+(a/1e9).toFixed(2)+'B';
+  if(a>=1e6) return s+'$'+(a/1e6).toFixed(1)+'M'; if(a>=1e3) return s+'$'+(a/1e3).toFixed(0)+'K'; return s+'$'+a.toFixed(0); }
+function num(v){ if(v==null) return '-'; const a=Math.abs(v), s=v<0?'-':(v>0?'+':'');
+  if(a>=1e9) return s+(a/1e9).toFixed(2)+'B'; if(a>=1e6) return s+(a/1e6).toFixed(2)+'M'; if(a>=1e3) return s+(a/1e3).toFixed(1)+'K'; return s+a.toFixed(0); }
+function shares(v){ const n=num(v); return n.replace(/^\+/,''); }
+function pct(v,d=3){ return v==null?'-':(+v).toFixed(d)+'%'; }
+function pp(v){ if(v==null) return '-'; const s=v>0?'+':''; return s+v.toFixed(3)+'%p'; }
+function kst(utc){ if(!utc) return '-'; const m=utc.match(/(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/); if(!m) return utc;
+  const d=new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5])); return d.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}); }
+const ST = {new:['신규 매수','buy'], add:['비중 확대','buy'], cut:['비중 축소','sell'], exit:['전량 매도','sell'], hold:['유지','mix']};
+const ACT = {buy:['매수','buy'], sell:['매도','sell'], info:['보고','mix'], mix:['혼재','mix']};
+const badge = (t,c) => `<span class="badge b-${c}">${esc(t)}</span>`;
+const label = h => esc(h.tk || h.n?.slice(0,12) || h.c);
+function match(...xs){ if(!Q) return true; const q=Q.toLowerCase(); return xs.some(x => String(x||'').toLowerCase().includes(q)); }
+
+async function load(){
+  const t = Date.now();
+  try{
+    const [d, s] = await Promise.all([
+      fetch('data.json?t='+t, {cache:'no-store'}).then(r => { if(!r.ok) throw new Error(r.status); return r.json(); }),
+      fetch('status.json?t='+t, {cache:'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]);
+    D = d; S = s;
+  }catch(e){
+    $('#app').innerHTML = `<div class="err">아직 자료가 없습니다. 첫 자동 수집이 끝나면(보통 10~20분) 새로고침 해 주세요.</div>`;
+    $('#m-check').textContent = '자료 없음'; return;
+  }
+  const l = D.f13.latest || {};
+  $('#m-check').textContent = `서버 확인: ${kst((S && S.lastChecked) || D.updated)} (한국시간)`;
+  $('#m-13f').textContent = l.period ? `최신 13F: ${l.period} 기준 · ${l.filed} 제출 · 최근 2달: ${D.windowFrom} 이후` : '';
+  $('#m-load').textContent = `이 화면을 불러온 시각: ${new Date().toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
+  render();
+}
+
+function summary(){
+  const H = D.f13.holdings, E = D.f13.exits;
+  const c = k => H.filter(h => h.st === k).length;
+  return `<div class="summary">
+    <div class="stat"><span>신규 매수</span><b class="up">${c('new')}</b></div>
+    <div class="stat"><span>비중 확대</span><b class="up">${c('add')}</b></div>
+    <div class="stat"><span>비중 축소</span><b class="dn">${c('cut')}</b></div>
+    <div class="stat"><span>전량 매도</span><b class="dn">${E.length}</b></div>
+  </div>`;
+}
+function tools(chips){
+  return `<div class="tools"><input id="q" placeholder="티커·회사명 검색" value="${esc(Q)}">
+    ${chips.map(([k,t]) => `<button class="chip ${FILTER===k?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>`;
+}
+function f13line(f){
+  if(!f) return '';
+  return `<div class="kv"><span>13F 주식수 <b class="${f.ds>0?'up':'dn'}">${num(f.ds)}</b></span>
+    <span>금액 <b class="${f.dv>0?'up':'dn'}">${money(f.dv)}</b></span>
+    <span>비중 <b>${pct(f.pw)} → ${pct(f.w)}</b></span></div>`;
+}
+function evLine(e){
+  const src = e.src === 'news' ? (e.p || '뉴스') : e.form;
+  const txt = e.src === 'news' ? e.t : `${e.t}${e.pct!=null?` · 지분 ${(+e.pct).toFixed(2)}%`:''}`;
+  return `<div class="ev"><span class="d">${e.d.slice(5)}</span>${badge(ACT[e.act][0],ACT[e.act][1])} <span class="src">${esc(src)}</span>
+    <a href="${esc(e.u)}" target="_blank" rel="noopener">${esc(txt)}</a></div>`;
+}
+function more(n){ return n > LIMIT ? `<button class="more" id="more">더 보기 (${n - LIMIT}개 남음)</button>` : ''; }
+
+function vAgg(){
+  let A = D.agg.filter(a => match(a.tk, a.n, a.k));
+  if(FILTER !== 'all') A = A.filter(a => a.net === FILTER);
+  A.sort((x,y) => (y.g.length + y.news.length) - (x.g.length + x.news.length) || Math.abs(y.f13?.dv||0) - Math.abs(x.f13?.dv||0));
+  const body = A.slice(0, LIMIT).map(a => `<div class="card">
+      <div class="row1"><span class="tk">${label(a)}</span>${badge(ACT[a.net][0]+' 우세',ACT[a.net][1])}
+        ${a.f13 ? badge(ST[a.f13.st][0], ST[a.f13.st][1]) : ''}<span class="right src">매수 ${a.buy} · 매도 ${a.sell}</span></div>
+      <div class="nm">${esc(a.n)}</div>${f13line(a.f13)}
+      ${a.g.slice(0,5).map(evLine).join('')}${a.news.slice(0,5).map(evLine).join('')}</div>`).join('');
+  return summary() + `<p class="note">13F(최신 분기 비교) + 13G·13D 대량보유 신고 + 뉴스를 종목별로 합쳤습니다. 공시·기사가 많은 종목, 금액 변화가 큰 종목 순입니다.</p>`
+    + tools([['all','전체'],['buy','매수 우세'],['sell','매도 우세'],['mix','혼재']])
+    + (body || '<div class="empty">해당 종목이 없습니다.</div>') + more(A.length);
+}
+
+function vSide(side){
+  const isBuy = side === 'buy';
+  const keys = isBuy ? ['new','add'] : ['cut','exit'];
+  let H = (isBuy ? D.f13.holdings : D.f13.holdings.concat(D.f13.exits)).filter(h => keys.includes(h.st));
+  if(FILTER !== 'all') H = H.filter(h => h.st === FILTER);
+  H = H.filter(h => match(h.tk, h.n, h.c));
+  H.sort((a,b) => isBuy ? (b.v-b.pv)-(a.v-a.pv) : (a.v-a.pv)-(b.v-b.pv));
+  const ev = D.g13.concat(D.news).filter(e => e.act === side && match(e.tk, e.n, e.t, e.c)).sort((a,b) => b.d.localeCompare(a.d));
+  const chips = isBuy ? [['all','전체'],['new','신규 매수'],['add','비중 확대']] : [['all','전체'],['cut','비중 축소'],['exit','전량 매도']];
+  const cards = H.slice(0, LIMIT).map(h => `<div class="card">
+      <div class="row1"><span class="tk">${label(h)}</span>${badge(ST[h.st][0], ST[h.st][1])}<span class="right"><b class="${isBuy?'up':'dn'}">${money(h.v-h.pv)}</b></span></div>
+      <div class="nm">${esc(h.n)}</div>
+      <div class="kv"><span>주식수 <b>${shares(h.ps)} → ${shares(h.s)}</b></span><span>비중 <b>${pct(h.pw)} → ${pct(h.w)}</b></span><span>변화 <b class="${isBuy?'up':'dn'}">${pp(h.w-h.pw)}</b></span></div></div>`).join('');
+  return tools(chips)
+    + `<h2>최근 2달 대량보유 신고·뉴스 (${ev.length})</h2>` + (ev.slice(0,30).map(e => `<div class="card" style="padding:4px 14px 10px">${evLine(e)}${e.tk?`<div class="nm" style="margin-top:4px">${esc(e.tk)} ${esc(e.n||'')}</div>`:''}</div>`).join('') || '<div class="empty">없음</div>')
+    + `<h2>13F 분기 비교: ${isBuy?'산 종목':'판 종목'} (${H.length}) · 금액 변화 큰 순</h2>` + (cards || '<div class="empty">없음</div>') + more(H.length);
+}
+
+function vHold(){
+  let H = D.f13.holdings.filter(h => match(h.tk, h.n, h.c));
+  if(FILTER !== 'all') H = H.filter(h => h.st === FILTER);
+  const X = (D.extra || []).filter(x => match(x.tk, x.n, x.c));
+  const tot = D.f13.latest.total;
+  const cards = H.slice(0, LIMIT).map((h,i) => `<div class="card">
+      <div class="row1"><span class="tk">${label(h)}</span>${h.st!=='hold'?badge(ST[h.st][0], ST[h.st][1]):''}<span class="right"><b>${pct(h.w)}</b></span></div>
+      <div class="nm">${esc(h.n)}</div>
+      <div class="kv"><span>평가액 <b>${money(h.v)}</b></span><span>주식수 <b>${shares(h.s)}</b></span><span>비중 변화 <b class="${h.w>h.pw?'up':h.w<h.pw?'dn':''}">${pp(h.w-h.pw)}</b></span></div></div>`).join('');
+  return `<p class="note">최신 13F 기준 보유 ${D.f13.holdings.length.toLocaleString()}종목 · 합계 ${money(tot)}. 전량 매도한 종목은 빠지고, 13F 이후 새로 5% 이상 신고된 종목은 위에 추가됩니다.</p>`
+    + (X.length ? `<h2>13F 이후 새로 매수 신고된 종목 (${X.length})</h2>` + X.map(x => `<div class="card"><div class="row1"><span class="tk">${label(x)}</span>${badge('신규 추가','buy')}<span class="right src">${x.d} · 13G</span></div><div class="nm">${esc(x.n)}</div><div class="kv"><span>지분 <b>${x.pct!=null?(+x.pct).toFixed(2)+'%':'-'}</b></span><a class="ext" href="${esc(x.u)}" target="_blank" rel="noopener">공시 보기</a></div></div>`).join('') : '')
+    + tools([['all','전체'],['new','신규'],['add','확대'],['cut','축소'],['hold','유지']])
+    + `<h2>보유 종목 · 비중 큰 순</h2>` + (cards || '<div class="empty">없음</div>') + more(H.length);
+}
+
+function vFeed(){
+  let E = D.g13.concat(D.news).filter(e => match(e.tk, e.n, e.t, e.c, e.p));
+  if(FILTER === '13g') E = E.filter(e => e.src !== 'news'); else if(FILTER === 'news') E = E.filter(e => e.src === 'news');
+  else if(FILTER === 'buy' || FILTER === 'sell') E = E.filter(e => e.act === FILTER);
+  E.sort((a,b) => b.d.localeCompare(a.d));
+  return tools([['all','전체'],['buy','매수'],['sell','매도'],['13g','SEC 공시'],['news','뉴스']])
+    + `<p class="note">최근 2달(${D.windowFrom} 이후) 소식 ${E.length}건 · 최신순</p>`
+    + (E.slice(0, LIMIT).map(e => `<div class="card" style="padding:4px 14px 10px">${evLine(e)}${(e.tk||e.n)?`<div class="nm" style="margin-top:4px">${esc(e.tk||'')} ${esc(e.n||'')}</div>`:''}</div>`).join('') || '<div class="empty">없음</div>') + more(E.length);
+}
+
+function vInfo(){
+  const l = D.f13.latest, p = D.f13.prev;
+  const errs = S && S.errors && S.errors.length ? `<div class="err">최근 수집 중 문제: ${S.errors.map(esc).join(' / ')}</div>` : '';
+  return errs + `<div class="card note"><b>자료 출처 (AI 사용 없음)</b><ul>
+    <li><b>SEC 13F</b> — 분기마다 내는 보유 종목 전체 목록. 최신 <a class="ext" href="${esc(l.url)}" target="_blank">${l.period} 기준(${l.filed} 제출)</a>을 직전 <a class="ext" href="${esc(p.url)}" target="_blank">${p.period} 기준</a>과 비교해 신규·확대·축소·전량매도를 계산합니다. 옵션(풋·콜)과 채권은 뺐습니다.</li>
+    <li><b>SEC 13G·13D</b> — 한 회사 지분 5% 이상을 갖거나 바뀌면 수시로 내는 신고. 최근 2달치를 보여 주고, 직전 신고보다 지분율이 늘면 매수, 줄면 매도로 표시합니다.</li>
+    <li><b>뉴스</b> — 구글 뉴스(영어·한국어)에서 제목에 '모건스탠리가 사다/팔다'가 들어간 기사만 규칙으로 골라냅니다. 목표주가·투자의견 기사는 뺍니다.</li>
+    <li><b>X(트위터)</b> — 무료로 가져올 공개 통로가 없어(유료 API 필요) 넣지 않았습니다.</li></ul>
+    <b>갱신 방식</b><ul>
+    <li>GitHub가 30분마다 SEC와 뉴스를 확인해 자료를 고칩니다. 이 화면은 새로고침할 때마다 그 최신 자료를 새로 읽습니다(저장된 옛 화면을 쓰지 않음).</li>
+    <li>새 13F가 나오면 산 종목은 보유 목록에 추가되고, 전량 매도한 종목은 빠집니다.</li>
+    <li>13F는 분기 종료 후 45일 안에 공개되므로 실제 매매보다 최대 4개월 늦을 수 있습니다. 모건스탠리 13F에는 고객 위탁·자산운용 계좌가 함께 들어 있어, 회사 자체의 투자 판단만을 뜻하지는 않습니다.</li></ul>
+    <b>참고</b><ul><li>투자 판단의 근거가 아닌 참고용 정리입니다.</li>
+    ${S ? `<li>최근 수집: ${esc(kst(S.lastChecked))} · ${S.seconds ?? '-'}초 · 종목명→티커 확인 ${S.counts?.tickers ?? '-'}개</li>` : ''}</ul></div>`;
+}
+
+function render(){
+  if(!D) return;
+  const v = {agg:vAgg, buy:()=>vSide('buy'), sell:()=>vSide('sell'), hold:vHold, feed:vFeed, info:vInfo}[TAB]();
+  $('#app').innerHTML = v;
+  const q = $('#q');
+  if(q){ q.oninput = () => { Q = q.value.trim(); LIMIT = 60; const pos = q.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos,pos); }; }
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTER = b.dataset.f; LIMIT = 60; render(); });
+  const m = $('#more'); if(m) m.onclick = () => { LIMIT += 100; render(); };
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  TAB = b.dataset.t; FILTER = 'all'; LIMIT = 60; render(); window.scrollTo(0,0);
+});
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,651 @@
+# -*- coding: utf-8 -*-
+"""
+모건스탠리 매매 추적 - 자료 수집 스크립트 (AI 사용 없음)
+
+자료 출처
+  1) SEC 13F-HR  : 분기마다 내는 보유 종목 전체 목록 → 직전 분기와 비교해 신규/확대/축소/전량매도 계산
+  2) SEC 13G/13D : 한 종목 지분 5% 이상 대량보유 신고(수시) → 최근 2달치
+  3) 뉴스         : 구글 뉴스 RSS(영어·한국어)에서 '모건스탠리가 지분을 사고/팔았다'는 기사 → 최근 2달치
+결과는 data.json, 실행 기록은 status.json 에 씁니다.
+"""
+import io
+import json
+import os
+import re
+import sys
+import time
+import zipfile
+import traceback
+import html as htmllib
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import quote_plus
+
+import requests
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATA_FILE = os.path.join(ROOT, "data.json")
+STATUS_FILE = os.path.join(ROOT, "status.json")
+CACHE_FILE = os.path.join(ROOT, "cache.json")
+CUSIP_FILE = os.path.join(ROOT, "cusip_map.json")
+
+MS_CIK = "895421"
+WINDOW_DAYS = 60        # 화면에 합산해서 보여줄 기간(최근 2달)
+FETCH_DAYS = 150        # 13G 이전 지분율 비교용으로 조금 더 길게 받아 둠
+SCHEMA = 1
+
+UA = os.environ.get("SEC_UA", "").strip() or "MS_Holdings_Tracker admin@ms-holdings-tracker.io"
+SEC = requests.Session()
+SEC.headers.update({"User-Agent": UA, "Accept-Encoding": "gzip, deflate"})
+WEB = requests.Session()
+WEB.headers.update({"User-Agent": "Mozilla/5.0 (compatible; MS-Tracker/1.0)"})
+
+NOW = datetime.now(timezone.utc)
+LOG = []
+
+
+def log(msg):
+    line = f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    LOG.append(line)
+
+
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json(path, obj, compact=True):
+    with open(path, "w", encoding="utf-8") as f:
+        if compact:
+            json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+        else:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+
+
+_last = [0.0]
+
+
+def sec_get(url, tries=4, timeout=120):
+    """SEC는 초당 10회 이하로 요청해야 합니다."""
+    for i in range(tries):
+        wait = 0.15 - (time.time() - _last[0])
+        if wait > 0:
+            time.sleep(wait)
+        _last[0] = time.time()
+        try:
+            r = SEC.get(url, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            if r.status_code in (403, 429, 500, 502, 503):
+                time.sleep(2 + i * 3)
+                continue
+            log(f"SEC {r.status_code}: {url}")
+            return None
+        except Exception as e:
+            log(f"SEC 오류 {e.__class__.__name__}: {url}")
+            time.sleep(2 + i * 3)
+    return None
+
+
+# ---------------------------------------------------------------- SEC 공시 목록
+def list_filings(form_prefix, max_pages=6):
+    """EDGAR 회사 공시 목록(Atom). form_prefix로 시작하는 양식(정정 포함)을 최신순으로."""
+    out = []
+    for page in range(max_pages):
+        url = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany"
+               f"&CIK={MS_CIK}&type={quote_plus(form_prefix)}&dateb=&owner=include"
+               f"&start={page * 100}&count=100&output=atom")
+        r = sec_get(url)
+        if r is None:
+            break
+        try:
+            root = ET.fromstring(r.content)
+        except ET.ParseError:
+            break
+        entries = [e for e in root.iter() if e.tag.endswith("entry")]
+        if not entries:
+            break
+        stop = False
+        for e in entries:
+            d = {}
+            for c in e.iter():
+                t = c.tag.split("}")[-1]
+                if t in ("accession-number", "filing-date", "filing-type", "filing-href") and c.text:
+                    d[t] = c.text.strip()
+            if "accession-number" not in d:
+                continue
+            out.append(d)
+            if d.get("filing-date", "9999") < (NOW - timedelta(days=FETCH_DAYS)).strftime("%Y-%m-%d") and not form_prefix.startswith("13F"):
+                stop = True
+        if stop or len(entries) < 100:
+            break
+    return out
+
+
+def filing_txt_url(acc):
+    return f"https://www.sec.gov/Archives/edgar/data/{MS_CIK}/{acc.replace('-', '')}/{acc}.txt"
+
+
+def filing_index_url(acc):
+    return f"https://www.sec.gov/Archives/edgar/data/{MS_CIK}/{acc.replace('-', '')}/{acc}-index.htm"
+
+
+def parse_header(txt):
+    """전체 제출 파일 앞부분(SEC-HEADER)에서 기간·제출자·대상회사를 읽습니다."""
+    head = txt[:20000]
+    info = {}
+    m = re.search(r"CONFORMED PERIOD OF REPORT:\s*(\d{8})", head)
+    if m:
+        p = m.group(1)
+        info["period"] = f"{p[:4]}-{p[4:6]}-{p[6:]}"
+    m = re.search(r"FILED AS OF DATE:\s*(\d{8})", head)
+    if m:
+        p = m.group(1)
+        info["filed"] = f"{p[:4]}-{p[4:6]}-{p[6:]}"
+
+    for key, label in (("subject", "SUBJECT COMPANY"), ("filer", "FILED BY")):
+        m = re.search(label + r":\s*\n(.*?)(?=\n\S|\Z)", head, re.S)
+        seg = m.group(1) if m else ""
+        n = re.search(r"COMPANY CONFORMED NAME:\s*(.+)", seg)
+        c = re.search(r"CENTRAL INDEX KEY:\s*(\d+)", seg)
+        info[key + "Name"] = n.group(1).strip() if n else ""
+        info[key + "Cik"] = str(int(c.group(1))) if c else ""
+    return info
+
+
+# ---------------------------------------------------------------- 13F
+def parse_13f(acc):
+    r = sec_get(filing_txt_url(acc), timeout=600)
+    if r is None:
+        raise RuntimeError(f"13F 파일을 받지 못함: {acc}")
+    txt = r.content
+    head = parse_header(txt[:20000].decode("latin-1"))
+    # 정보표(informationTable)가 들어 있는 <XML> 덩어리 찾기
+    table = None
+    for m in re.finditer(rb"<XML>(.*?)</XML>", txt, re.S | re.I):
+        chunk = m.group(1)
+        if b"informationTable" in chunk[:5000] or b"infoTable" in chunk[:20000]:
+            table = chunk.strip()
+            break
+    if table is None:
+        raise RuntimeError(f"13F 정보표를 찾지 못함: {acc}")
+    filed = head.get("filed", "")
+    rows = {}
+    total = 0.0
+    count = 0
+    for ev, el in ET.iterparse(io.BytesIO(table), events=("end",)):
+        if el.tag.split("}")[-1] != "infoTable":
+            continue
+        d = {}
+        for c in el.iter():
+            t = c.tag.split("}")[-1]
+            if c.text and c.text.strip():
+                d[t] = c.text.strip()
+        el.clear()
+        count += 1
+        if d.get("putCall"):          # 옵션(풋·콜)은 실제 주식 보유가 아니므로 제외
+            continue
+        if d.get("sshPrnamtType", "SH").upper() != "SH":   # 채권(PRN) 제외
+            continue
+        cusip = d.get("cusip", "").upper()
+        if not cusip:
+            continue
+        try:
+            val = float(d.get("value", "0").replace(",", ""))
+            sh = float(d.get("sshPrnamt", "0").replace(",", ""))
+        except ValueError:
+            continue
+        if filed and filed < "2023-01-03":
+            val *= 1000
+        x = rows.get(cusip)
+        if x is None:
+            rows[cusip] = x = {"name": d.get("nameOfIssuer", ""), "cls": d.get("titleOfClass", ""), "v": 0.0, "s": 0.0}
+        x["v"] += val
+        x["s"] += sh
+        total += val
+    log(f"13F {acc}: 행 {count}개 → 종목 {len(rows)}개, 합계 ${total/1e9:,.1f}B")
+    return {"acc": acc, "period": head.get("period", ""), "filed": filed, "rows": rows, "total": total}
+
+
+def build_13f(cache):
+    lst = list_filings("13F-HR", max_pages=1)
+    originals = [f for f in lst if f.get("filing-type") == "13F-HR"]
+    if len(originals) < 2:
+        raise RuntimeError("13F-HR 공시를 2개 이상 찾지 못함")
+    latest, prev = originals[0], originals[1]
+    key = latest["accession-number"] + "|" + prev["accession-number"]
+    old = load_json(DATA_FILE, {})
+    if old.get("schema") == SCHEMA and old.get("f13", {}).get("key") == key and "--force" not in sys.argv:
+        log("13F: 새 분기 공시 없음 → 기존 계산 재사용")
+        return old["f13"], False
+    a = parse_13f(latest["accession-number"])
+    b = parse_13f(prev["accession-number"])
+    # 기간이 같은 경우(같은 분기 재제출) 대비: 기간이 다른 직전 원본을 찾음
+    if a["period"] and a["period"] == b["period"] and len(originals) > 2:
+        b = parse_13f(originals[2]["accession-number"])
+    ta, tb = a["total"] or 1, b["total"] or 1
+    holdings, exits = [], []
+    for cu, x in a["rows"].items():
+        y = b["rows"].get(cu)
+        ps = y["s"] if y else 0.0
+        pv = y["v"] if y else 0.0
+        if not y or ps == 0:
+            st = "new"
+        elif x["s"] > ps * 1.0005:
+            st = "add"
+        elif x["s"] < ps * 0.9995:
+            st = "cut"
+        else:
+            st = "hold"
+        holdings.append({
+            "c": cu, "n": x["name"], "s": round(x["s"]), "v": round(x["v"]),
+            "w": round(x["v"] / ta * 100, 5), "ps": round(ps), "pv": round(pv),
+            "pw": round(pv / tb * 100, 5), "st": st,
+        })
+    for cu, y in b["rows"].items():
+        if cu not in a["rows"] and y["s"] > 0:
+            exits.append({"c": cu, "n": y["name"], "s": 0, "v": 0, "w": 0, "ps": round(y["s"]),
+                          "pv": round(y["v"]), "pw": round(y["v"] / tb * 100, 5), "st": "exit"})
+    holdings.sort(key=lambda h: -h["v"])
+    exits.sort(key=lambda h: -h["pv"])
+    f13 = {
+        "key": key,
+        "latest": {"acc": a["acc"], "period": a["period"], "filed": a["filed"], "total": round(a["total"]),
+                   "count": len(a["rows"]), "url": filing_index_url(a["acc"])},
+        "prev": {"acc": b["acc"], "period": b["period"], "filed": b["filed"], "total": round(b["total"]),
+                 "count": len(b["rows"]), "url": filing_index_url(b["acc"])},
+        "holdings": holdings,
+        "exits": exits,
+    }
+    return f13, True
+
+
+# ---------------------------------------------------------------- 13G / 13D
+def parse_13g_text(txt):
+    """새 XML 양식과 예전 텍스트/HTML 양식 모두에서 CUSIP·지분율·주식수를 뽑습니다."""
+    res = {"cusip": "", "pct": None, "shares": None, "issuer": ""}
+    # XML(2024-12 이후 양식)
+    for m in re.finditer(r"<XML>(.*?)</XML>", txt, re.S | re.I):
+        chunk = m.group(1).strip()
+        try:
+            root = ET.fromstring(chunk.encode("utf-8", "ignore"))
+        except ET.ParseError:
+            continue
+        pcts, shs = [], []
+        for el in root.iter():
+            t = el.tag.split("}")[-1].lower()
+            v = (el.text or "").strip()
+            if not v:
+                continue
+            if "cusip" in t and not res["cusip"]:
+                res["cusip"] = re.sub(r"[^0-9A-Z]", "", v.upper())[:9]
+            elif t in ("issuername",) and not res["issuer"]:
+                res["issuer"] = v
+            elif "percent" in t:
+                try:
+                    pcts.append(float(v.replace("%", "").replace(",", "")))
+                except ValueError:
+                    pass
+            elif "aggregate" in t and ("amount" in t or "number" in t or "owned" in t):
+                try:
+                    shs.append(float(v.replace(",", "")))
+                except ValueError:
+                    pass
+        if pcts:
+            res["pct"] = max(pcts)
+        if shs:
+            res["shares"] = max(shs)
+        if res["cusip"] or res["pct"] is not None:
+            return res
+    # 예전 텍스트/HTML 양식
+    plain = htmllib.unescape(re.sub(r"<[^>]+>", " ", txt))
+    plain = re.sub(r"\s+", " ", plain)
+    m = re.search(r"CUSIP\s*(?:No\.?|Number|#)?\s*[:.]?\s*((?:[0-9A-Z]\s?){9})", plain, re.I)
+    if m:
+        res["cusip"] = m.group(1).replace(" ", "").upper()[:9]
+    m = re.search(r"Percent of class represented by amount in Row \(?9\)?\s*[:.]?\s*([\d.]+)\s*%", plain, re.I) \
+        or re.search(r"Percent of Class[^0-9]{0,120}?([\d.]+)\s*%", plain, re.I)
+    if m:
+        try:
+            res["pct"] = float(m.group(1))
+        except ValueError:
+            pass
+    m = re.search(r"Aggregate Amount Beneficially Owned by Each Reporting Person\s*[:.]?\s*([\d,]+)", plain, re.I)
+    if m:
+        try:
+            res["shares"] = float(m.group(1).replace(",", ""))
+        except ValueError:
+            pass
+    return res
+
+
+def build_13g(cache):
+    seen = cache.setdefault("g", {})
+    lst = []
+    for p in ("SC 13G", "SC 13D", "SCHEDULE 13G", "SCHEDULE 13D"):
+        got = list_filings(p)
+        log(f"{p}: 목록 {len(got)}건")
+        lst.extend(got)
+    cutoff = (NOW - timedelta(days=FETCH_DAYS)).strftime("%Y-%m-%d")
+    new = 0
+    for f in lst:
+        acc = f["accession-number"]
+        if acc in seen or f.get("filing-date", "") < cutoff:
+            continue
+        r = sec_get(filing_txt_url(acc))
+        if r is None:
+            continue
+        txt = r.content.decode("utf-8", "ignore")
+        head = parse_header(txt)
+        rec = {"date": f.get("filing-date", head.get("filed", "")), "form": f.get("filing-type", ""),
+               "url": f.get("filing-href", filing_index_url(acc))}
+        if head.get("subjectCik") == MS_CIK or head.get("filerCik") not in ("", MS_CIK):
+            rec["skip"] = 1                 # 모건스탠리 자신이 대상인 공시(다른 회사가 MS 주식 보유) 제외
+        else:
+            p = parse_13g_text(txt)
+            rec.update({"issuer": head.get("subjectName") or p["issuer"], "cik": head.get("subjectCik", ""),
+                        "cusip": p["cusip"], "pct": p["pct"], "shares": p["shares"]})
+        seen[acc] = rec
+        new += 1
+    # 오래된 기록 정리
+    for acc in [a for a, r in seen.items() if r.get("date", "") < cutoff]:
+        del seen[acc]
+    log(f"13G/13D: 새로 읽은 공시 {new}건, 보관 {len(seen)}건")
+
+    # 같은 종목의 직전 지분율과 비교해 매수/매도 판단
+    by = {}
+    for acc, r in seen.items():
+        if r.get("skip"):
+            continue
+        k = r.get("cusip") or r.get("cik") or r.get("issuer")
+        by.setdefault(k, []).append((r["date"], acc, r))
+    events = []
+    wcut = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
+    for k, arr in by.items():
+        arr.sort()
+        prev_pct = None
+        for date, acc, r in arr:
+            pct = r.get("pct")
+            amend = "/A" in r["form"]
+            if not amend:
+                act, txt = "buy", "5% 이상 신규 보유 신고"
+            elif pct is not None and pct < 5:
+                act, txt = "sell", "5% 미만으로 줄임"
+            elif pct is not None and prev_pct is not None and pct > prev_pct + 0.05:
+                act, txt = "buy", f"지분 확대 ({prev_pct:.2f}% → {pct:.2f}%)"
+            elif pct is not None and prev_pct is not None and pct < prev_pct - 0.05:
+                act, txt = "sell", f"지분 축소 ({prev_pct:.2f}% → {pct:.2f}%)"
+            else:
+                act, txt = "info", "지분 변동 보고(정정)"
+            if pct is not None:
+                prev_pct = pct
+            if date >= wcut:
+                events.append({"d": date, "src": "13D" if "13D" in r["form"] else "13G", "form": r["form"],
+                               "act": act, "c": r.get("cusip", ""), "n": r.get("issuer", ""),
+                               "pct": pct, "sh": r.get("shares"), "t": txt, "u": r["url"]})
+    events.sort(key=lambda e: e["d"], reverse=True)
+    return events
+
+
+# ---------------------------------------------------------------- 뉴스
+NEWS_QUERIES = [
+    ("en", '"Morgan Stanley" stake shares'),
+    ("en", '"Morgan Stanley" buys shares'),
+    ("en", '"Morgan Stanley" sells shares'),
+    ("en", '"Morgan Stanley" raises stake'),
+    ("en", '"Morgan Stanley" cuts stake'),
+    ("en", '"Morgan Stanley" acquires new stake'),
+    ("en", '"Morgan Stanley" position holdings 13F'),
+    ("ko", "모건스탠리 지분 매수"),
+    ("ko", "모건스탠리 지분 매도"),
+    ("ko", "모건스탠리 보유 지분"),
+    ("ko", "모건스탠리 대량보유"),
+]
+BUY_RE = re.compile(r"\b(buys?|bought|acquires?|acquired|purchases?|purchased|boosts?|raises?|raised|increases?|increased|"
+                    r"lifts?|grows?|adds?|added|ups|takes? (?:a )?(?:new )?(?:position|stake)|new (?:position|stake)|"
+                    r"initiates?)\b|매수|사들|매입|지분 확대|지분 늘|비중 확대|신규 편입|순매수|취득", re.I)
+SELL_RE = re.compile(r"\b(sells?|sold|trims?|trimmed|cuts?|reduces?|reduced|lowers?|lowered|decreases?|decreased|"
+                     r"dumps?|exits?|exited|unloads?|offloads?|divests?|slashes?|pares?)\b|매도|처분|팔|지분 축소|지분 줄|"
+                     r"비중 축소|순매도|전량", re.I)
+# 증권사로서의 '목표주가·투자의견'(보유 변화가 아님)은 제외
+ANALYST_RE = re.compile(r"price target|target price|upgrade|downgrade|\brating\b|overweight|underweight|equal[- ]weight|"
+                        r"reiterat|initiates? coverage|outlook|forecast|목표가|목표주가|투자의견|상향|하향 조정|리포트", re.I)
+TICKER_RE = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|AMEX|BATS|CBOE|OTC\w*|TSX|LON)\s*:\s*([A-Z][A-Z0-9.\-]{0,6})\)")
+MS_RE = re.compile(r"Morgan Stanley|모건스탠리|모건 스탠리", re.I)
+
+
+def build_news(cache):
+    store = cache.setdefault("news", {})
+    got = 0
+    for lang, q in NEWS_QUERIES:
+        params = "hl=en-US&gl=US&ceid=US:en" if lang == "en" else "hl=ko&gl=KR&ceid=KR:ko"
+        url = f"https://news.google.com/rss/search?q={quote_plus(q + ' when:60d')}&{params}"
+        try:
+            r = WEB.get(url, timeout=30)
+            root = ET.fromstring(r.content)
+        except Exception as e:
+            log(f"뉴스 오류({q}): {e.__class__.__name__}")
+            continue
+        for it in root.iter("item"):
+            title = htmllib.unescape((it.findtext("title") or "").strip())
+            link = (it.findtext("link") or "").strip()
+            src = (it.findtext("source") or "").strip()
+            try:
+                d = parsedate_to_datetime(it.findtext("pubDate")).astimezone(timezone.utc).strftime("%Y-%m-%d")
+            except Exception:
+                d = NOW.strftime("%Y-%m-%d")
+            if src and title.endswith(" - " + src):
+                title = title[: -len(src) - 3]
+            k = re.sub(r"\W+", "", title.lower())[:120]
+            if not k or k in store:
+                continue
+            # 제목에서 모건스탠리가 '주어'인 매매 기사만 남김
+            if not MS_RE.search(title) or ANALYST_RE.search(title):
+                continue
+            ms_pos = MS_RE.search(title).start()
+            b = BUY_RE.search(title, ms_pos)
+            s = SELL_RE.search(title, ms_pos)
+            if not b and not s:
+                continue
+            if b and s:
+                act = "buy" if b.start() < s.start() else "sell"
+            else:
+                act = "buy" if b else "sell"
+            tm = TICKER_RE.search(title)
+            store[k] = {"d": d, "src": "news", "act": act, "t": title, "u": link, "p": src, "lang": lang,
+                        "tk": tm.group(1) if tm else ""}
+            got += 1
+        time.sleep(1)
+    cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
+    for k in [k for k, v in store.items() if v["d"] < cutoff]:
+        del store[k]
+    log(f"뉴스: 새 기사 {got}건, 최근 2달 보관 {len(store)}건")
+    return sorted(store.values(), key=lambda x: x["d"], reverse=True)
+
+
+# ---------------------------------------------------------------- CUSIP → 티커
+def update_cusip_map(cmap, wanted):
+    """1) SEC 결제실패(FTD) 자료의 CUSIP·티커 쌍  2) OpenFIGI 무료 조회(실행마다 일부씩) 로 채웁니다."""
+    meta = cmap.setdefault("_meta", {})
+    month = NOW.strftime("%Y-%m")
+    if meta.get("ftd") != month:
+        added = 0
+        for back in range(0, 6):
+            d = (NOW.replace(day=1) - timedelta(days=back * 28))
+            for half in ("a", "b"):
+                url = f"https://www.sec.gov/files/data/fails-deliver-data/cnsfails{d.strftime('%Y%m')}{half}.zip"
+                r = sec_get(url, tries=2)
+                if r is None:
+                    continue
+                try:
+                    z = zipfile.ZipFile(io.BytesIO(r.content))
+                    for name in z.namelist():
+                        for line in z.read(name).decode("latin-1").splitlines()[1:]:
+                            p = line.split("|")
+                            if len(p) >= 3 and len(p[1]) == 9 and p[2] and p[1] not in cmap:
+                                cmap[p[1]] = p[2].strip()
+                                added += 1
+                except Exception:
+                    continue
+        meta["ftd"] = month
+        log(f"티커: SEC FTD 자료에서 {added}개 추가")
+    todo = [c for c in wanted if c and c not in cmap and len(c) == 9]
+    budget = int(os.environ.get("FIGI_BATCHES", "90"))
+    done = 0
+    for i in range(0, len(todo), 10):
+        if done >= budget:
+            break
+        jobs = [{"idType": "ID_CUSIP", "idValue": c} for c in todo[i:i + 10]]
+        try:
+            r = WEB.post("https://api.openfigi.com/v3/mapping", json=jobs, timeout=30)
+            if r.status_code == 429:
+                time.sleep(30)
+                continue
+            res = r.json()
+        except Exception:
+            break
+        for job, out in zip(jobs, res):
+            best = ""
+            for d in (out.get("data") or []):
+                if d.get("exchCode") == "US" and d.get("ticker"):
+                    best = d["ticker"]
+                    break
+                if not best and d.get("ticker"):
+                    best = d["ticker"]
+            cmap[job["idValue"]] = best.replace("/", ".")
+        done += 1
+        time.sleep(2.6)       # 키 없이 분당 25회 제한
+    if done:
+        log(f"티커: OpenFIGI {done * 10}개 조회 (남은 미확인 {max(0, len(todo) - done * 10)}개)")
+
+
+# ---------------------------------------------------------------- 합산
+def aggregate(f13, g_events, news, cmap):
+    """최근 2달 자료를 종목별로 합칩니다."""
+    agg = {}
+
+    def slot(key, name, ticker):
+        a = agg.get(key)
+        if a is None:
+            a = agg[key] = {"k": key, "tk": ticker, "n": name, "buy": 0, "sell": 0, "f13": None, "g": [], "news": []}
+        if ticker and not a["tk"]:
+            a["tk"] = ticker
+        if name and not a["n"]:
+            a["n"] = name
+        return a
+
+    tk2cusip = {}
+    for h in f13["holdings"] + f13["exits"]:
+        tk = cmap.get(h["c"], "")
+        if tk:
+            tk2cusip.setdefault(tk, h["c"])
+        if h["st"] == "hold":
+            continue
+        a = slot(h["c"], h["n"], tk)
+        a["f13"] = {"st": h["st"], "ds": h["s"] - h["ps"], "dv": h["v"] - h["pv"], "w": h["w"], "pw": h["pw"]}
+        if h["st"] in ("new", "add"):
+            a["buy"] += 1
+        else:
+            a["sell"] += 1
+    for e in g_events:
+        key = e["c"] or e["n"]
+        a = slot(key, e["n"], cmap.get(e["c"], ""))
+        a["g"].append(e)
+        if e["act"] == "buy":
+            a["buy"] += 1
+        elif e["act"] == "sell":
+            a["sell"] += 1
+    for n in news:
+        if not n.get("tk"):
+            continue
+        key = tk2cusip.get(n["tk"], "T:" + n["tk"])
+        a = slot(key, "", n["tk"])
+        a["news"].append(n)
+        a["buy" if n["act"] == "buy" else "sell"] += 1
+    out = []
+    for a in agg.values():
+        a["net"] = "buy" if a["buy"] > a["sell"] else "sell" if a["sell"] > a["buy"] else "mix"
+        a["last"] = max([e["d"] for e in a["g"]] + [n["d"] for n in a["news"]] + [""])
+        out.append(a)
+    return out
+
+
+def main():
+    started = time.time()
+    cache = load_json(CACHE_FILE, {})
+    cmap = load_json(CUSIP_FILE, {})
+    status = {"lastChecked": NOW.strftime("%Y-%m-%d %H:%M UTC"), "ok": True, "errors": []}
+    old = load_json(DATA_FILE, {})
+
+    try:
+        f13, changed13 = build_13f(cache)
+    except Exception as e:
+        traceback.print_exc()
+        status["errors"].append(f"13F: {e}")
+        f13 = old.get("f13") or {"holdings": [], "exits": [], "latest": {}, "prev": {}}
+    try:
+        g_events = build_13g(cache)
+    except Exception as e:
+        traceback.print_exc()
+        status["errors"].append(f"13G: {e}")
+        g_events = old.get("g13", [])
+    try:
+        news = build_news(cache)
+    except Exception as e:
+        traceback.print_exc()
+        status["errors"].append(f"뉴스: {e}")
+        news = old.get("news", [])
+
+    # 화면에 먼저 보일 종목부터 티커 확인
+    changes = [h for h in f13["holdings"] if h["st"] != "hold"] + f13["exits"]
+    changes.sort(key=lambda h: -abs(h["v"] - h["pv"]))
+    wanted = [e["c"] for e in g_events] + [h["c"] for h in changes[:2000]] + [h["c"] for h in f13["holdings"][:3000]]
+    try:
+        update_cusip_map(cmap, list(dict.fromkeys(wanted)))
+    except Exception as e:
+        status["errors"].append(f"티커: {e}")
+    save_json(CUSIP_FILE, cmap)
+
+    for h in f13["holdings"] + f13["exits"]:
+        h["tk"] = cmap.get(h["c"], "")
+    for e in g_events:
+        e["tk"] = cmap.get(e["c"], "")
+
+    # 13F 이후 새로 5% 이상 신고된 종목은 보유 목록에 추가(매수 반영)
+    held = {h["c"] for h in f13["holdings"]}
+    extra = []
+    since = f13.get("latest", {}).get("period", "")
+    for e in g_events:
+        if e["act"] == "buy" and e["c"] and e["c"] not in held and e["d"] > since:
+            extra.append({"c": e["c"], "tk": e.get("tk", ""), "n": e["n"], "pct": e["pct"], "d": e["d"], "u": e["u"]})
+            held.add(e["c"])
+
+    data = {
+        "schema": SCHEMA,
+        "updated": NOW.strftime("%Y-%m-%d %H:%M UTC"),
+        "windowDays": WINDOW_DAYS,
+        "windowFrom": (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d"),
+        "f13": f13,
+        "g13": g_events,
+        "news": news,
+        "extra": extra,
+        "agg": aggregate(f13, g_events, news, cmap),
+    }
+    save_json(DATA_FILE, data)
+    save_json(CACHE_FILE, cache)
+    status["ok"] = not status["errors"]
+    status["seconds"] = round(time.time() - started)
+    status["counts"] = {"holdings": len(f13["holdings"]), "exits": len(f13["exits"]), "g13": len(g_events),
+                        "news": len(news), "tickers": len(cmap) - 1}
+    status["log"] = LOG[-40:]
+    save_json(STATUS_FILE, status, compact=False)
+    log(f"완료 ({status['seconds']}초)")
+
+
+if __name__ == "__main__":
+    main()
