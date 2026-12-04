@@ -583,7 +583,7 @@ TICKER_RE = re.compile(r"\((?:NASDAQ|NYSE|NYSEARCA|NYSEAMERICAN|AMEX|BATS|CBOE|O
 MS_RE = re.compile(r"Berkshire|Buffett|Duquesne|Druckenmiller|버크셔|버핏|드러켄밀러|듀케인", re.I)
 # 매매가 아닌 인물 기사(어록·사망·조언·'만약' 등)는 제외
 NOISE_RE = re.compile(r"death|died|dies|passed away|funeral|warn|letter|lesson|advice|quote|wisdom|secret|\brules?\b|"
-                      r"would|wouldn't|could|should|if you|how to|^(?:why|what|how)\b|like buffett|copy|retire|"
+                      r"would|wouldn't|could|should|if you|how to|^(?:why|what|how)\b|\bhe\b|like buffett|copy|retire|"
                       r"annual meeting|tracker|foundation|\bgates\b|사망|별세|어록|조언|비결|교훈", re.I)
 B_RE = re.compile(r"Berkshire|Buffett|버크셔|버핏", re.I)
 
