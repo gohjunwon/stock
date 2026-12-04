@@ -14,7 +14,7 @@
 """
 import math
 import time
-from datetime import timedelta
+from datetime import timedelta, date
 
 import update as U
 
@@ -152,6 +152,9 @@ def load_fundamentals(keep_ciks):
 def ttm_series(f, key, Y):
     """최근 4개 분기 합(TTM)과 1년 전 TTM, 연간 값들. 분기 공시가 없으면 연간으로 대신.
     반환: (현재, 1년전, 2년전 연간, 기준 라벨, 연수 보정용 분기 수)"""
+    T = (f.get("T") or {}).get(key)
+    if T and T[0] is not None:            # 회계연도가 달력과 다른 회사: 회사별 자료로 직접 계산한 값
+        return T[0], T[1], Y, T[3], f"{T[2][:4]}년 {int(T[2][5:7])}월까지 4개 분기"
     A = (f.get("A") or {}).get(key) or {}
     Q = (f.get("Q") or {}).get(key) or {}
     a = lambda y: A.get(str(y))
@@ -173,6 +176,87 @@ def ttm_series(f, key, Y):
         lab = f"{y}년 {n}분기까지 4개 분기" if n < 4 else f"{y}년 연간"
         return cur, prev, y, n, lab
     return None, None, None, None, None
+
+
+def _d(x):
+    return date(int(x[:4]), int(x[5:7]), int(x[8:10]))
+
+
+def concept_ttm(cik, concepts, unit):
+    """회사별 공시(companyconcept)에서 최근 4개 분기 합(TTM)과 1년 전 TTM을 직접 계산.
+    TTM = 직전 회계연도 + 올해 누적 − 작년 같은 기간 누적. 반환 (현재, 1년전, 기준일) 또는 None"""
+    for c in concepts:
+        r = U.sec_get(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{int(cik):010d}/us-gaap/{c}.json", tries=2, timeout=40)
+        if r is None:
+            continue
+        try:
+            facts = r.json().get("units", {}).get(unit, [])
+        except Exception:
+            continue
+        F = {}
+        for u in facts:
+            if u.get("start") and u.get("end") and u.get("val") is not None:
+                F[(u["start"], u["end"])] = u["val"]
+        if not F:
+            continue
+        dur = lambda k: (_d(k[1]) - _d(k[0])).days
+        ann = {k: v for k, v in F.items() if 350 <= dur(k) <= 380}
+
+        def near(a, b, tol=12):
+            return abs((_d(a) - _d(b)).days) <= tol
+
+        def ttm_at(end):
+            for k, v in ann.items():
+                if k[1] == end:
+                    return v
+            for k, v in sorted(((k, v) for k, v in F.items() if k[1] == end and 80 <= dur(k) < 350), key=lambda x: x[0][0]):
+                fy = next((av for ak, av in ann.items() if near(ak[1], (_d(k[0]) - timedelta(days=1)).isoformat())), None)
+                pk = next((pv for pk, pv in F.items() if abs(dur(pk) - dur(k)) <= 12
+                           and 350 <= (_d(end) - _d(pk[1])).days <= 380), None)
+                if fy is not None and pk is not None:
+                    return fy + v - pk
+            return None
+        ends = sorted({k[1] for k in F}, reverse=True)
+        for end in ends[:3]:
+            cur = ttm_at(end)
+            if cur is None:
+                continue
+            pend = next((e for e in ends if 350 <= (_d(end) - _d(e)).days <= 380), None)
+            prev = ttm_at(pend) if pend else None
+            return cur, prev, end
+    return None
+
+
+def fix_offcal(fund, ciks, cache, Y, LQ):
+    """달력 분기 자료로는 최근 실적이 안 나오는 회사(6월·9월 결산 등)를 회사별 자료로 보충. 1주일마다 다시."""
+    store = cache.setdefault("ttm_fix", {}) if cache is not None else {}
+    week = (NOW - timedelta(days=7)).strftime("%Y-%m-%d")
+    t0, n = time.time(), 0
+    for cik in ciks:
+        f = fund.get(cik)
+        if f is None:
+            continue
+        f.pop("T", None)
+        _, _, ry, rn, _ = ttm_series(f, "rev", Y)
+        if (ry, rn) in ((Y, LQ), (Y, LQ - 1)) or (LQ == 1 and (ry, rn) == (Y - 1, 4)):
+            continue                       # 달력 분기 자료가 최신이면 그대로
+        ent = store.get(cik)
+        if not ent or ent.get("day", "") < week:
+            if time.time() - t0 > 120:
+                continue
+            T = {}
+            for key, (concepts, unit) in FLOW.items():
+                cands = concepts + (["RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet"] if key == "rev" else [])
+                res = concept_ttm(cik, cands, unit)
+                if res:
+                    T[key] = res
+            ent = store[cik] = {"day": NOW.strftime("%Y-%m-%d"), "T": T}
+            n += 1
+        T = ent.get("T") or {}
+        if "rev" in T and "ni" in T and T["rev"][2] >= (NOW - timedelta(days=200)).strftime("%Y-%m-%d"):
+            f["T"] = {k: (v[0], v[1], v[2], LQ) for k, v in T.items()}
+    if n:
+        U.log(f"대가: 결산월이 다른 회사 {n}곳 실적을 회사별 공시로 보충")
 
 
 def lead_signals(f, Y, LQ):
@@ -480,6 +564,10 @@ def build(f13, sector_names, cache=None):
     if not rows:
         return None
     fund, meta = load_fundamentals({r["cik"] for r in rows})
+    try:
+        fix_offcal(fund, [r["cik"] for r in rows], cache, *last_quarter_end())
+    except Exception as e:
+        U.log(f"대가: 결산월 보충 실패 {e}")
     try:
         daily = load_daily_prices()
     except Exception as e:

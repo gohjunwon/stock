@@ -471,8 +471,8 @@ def build_13g(cache):
 def build_form4(cache):
     """Form 4: 회사 지분 10% 이상 주주가 사고팔면 2영업일 안에 내는 신고(버크셔의 옥시덴탈·시리우스XM 등).
     장내 매수(P)·매도(S)만 셉니다. 최근 2달치."""
-    if cache.get("f4v") != 2:              # 읽는 방식이 바뀌면 다시 읽음
-        cache["f4"], cache["f4v"] = {}, 2
+    if cache.get("f4v") != 3:              # 읽는 방식이 바뀌면 다시 읽음
+        cache["f4"], cache["f4v"] = {}, 3
     seen = cache.setdefault("f4", {})
     cutoff = (NOW - timedelta(days=WINDOW_DAYS)).strftime("%Y-%m-%d")
     new = 0
@@ -513,12 +513,12 @@ def build_form4(cache):
                             afters.add(((t.findtext("ownershipNature/natureOfOwnership/value") or "").strip(), after))
                         except (TypeError, ValueError):
                             pass
-                    if len({k for k, _ in afters}) > 1:
-                        after = None        # 자회사 여러 계좌로 나눠 보유하면 한 계좌 숫자만 나오므로 표시 안 함
                         if code == "P":
                             buy += sh; bv += sh * px
                         elif code == "S":
                             sell += sh; sv += sh * px
+                    if len({k for k, _ in afters}) > 1:
+                        after = None        # 자회사 여러 계좌로 나눠 보유하면 한 계좌 숫자만 나오므로 표시 안 함
                     rec.update({"n": root.findtext("issuer/issuerName") or "",
                                 "tk": (root.findtext("issuer/issuerTradingSymbol") or "").strip().upper(),
                                 "buy": buy, "bv": bv, "sell": sell, "sv": sv, "after": after})
@@ -759,6 +759,8 @@ def sic_to_sector(sic):
     if 3020 <= s <= 3021 or 3140 <= s <= 3149 or 2200 <= s <= 2399 or 2500 <= s <= 2599 or s == 3651 or 3711 <= s <= 3716 or s == 3751 or 3900 <= s <= 3999 \
             or 5200 <= s <= 5999 or 7000 <= s <= 7299 or 8200 <= s <= 8299:
         return "경기소비재"
+    if 1520 <= s <= 1531:
+        return "경기소비재"       # 주택 건설사(레나 등) — 국제 업종 분류(GICS)와 같게
     if 1500 <= s <= 1799 or 3400 <= s <= 3569 or 3580 <= s <= 3699 or 3700 <= s <= 3899 or 4000 <= s <= 4799 \
             or 5000 <= s <= 5199 or 7300 <= s <= 7399 or 8700 <= s <= 8799:
         return "산업재"
