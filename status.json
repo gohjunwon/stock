@@ -1,0 +1,28 @@
+{
+ "lastChecked": "2026-12-04 03:36 UTC",
+ "ok": true,
+ "errors": [],
+ "seconds": 55,
+ "counts": {
+  "holdings": 7708,
+  "exits": 850,
+  "g13": 54,
+  "news": 77,
+  "tickers": 17874
+ },
+ "log": [
+  "[03:36:50] 13F 0000895421-26-000309: 행 45241개 → 종목 7708개, 합계 $1,955.0B",
+  "[03:36:51] 13F 0000895421-26-000243: 행 45905개 → 종목 8221개, 합계 $1,889.9B",
+  "[03:36:57] SC 13G: 목록 100건",
+  "[03:36:57] SC 13D: 목록 100건",
+  "[03:37:03] SCHEDULE 13G: 목록 200건",
+  "[03:37:04] SCHEDULE 13D: 목록 3건",
+  "[03:37:21] 13G/13D: 새로 읽은 공시 118건, 보관 118건",
+  "[03:37:36] 뉴스: 새 기사 77건, 최근 2달 보관 77건",
+  "[03:37:36] SEC 404: https://www.sec.gov/files/data/fails-deliver-data/cnsfails202612a.zip",
+  "[03:37:36] SEC 404: https://www.sec.gov/files/data/fails-deliver-data/cnsfails202612b.zip",
+  "[03:37:37] SEC 404: https://www.sec.gov/files/data/fails-deliver-data/cnsfails202611b.zip",
+  "[03:37:38] 티커: SEC FTD 자료에서 17869개 추가",
+  "[03:37:41] 티커: OpenFIGI 10개 조회 (남은 미확인 0개)"
+ ]
+}
