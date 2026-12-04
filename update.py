@@ -650,8 +650,13 @@ def enrich(f13, cmap):
         h["_cik"] = cik
         if cik and cik not in sics and cik not in need:
             need.append(cik)
-    budget = int(os.environ.get("SIC_BUDGET", "2500"))
+    budget = int(os.environ.get("SIC_BUDGET", "1500"))
+    t0 = time.time()
+    done_n = 0
     for cik in need[:budget]:
+        if time.time() - t0 > 360:          # 한 번에 6분까지만, 나머지는 다음 실행 때
+            break
+        done_n += 1
         r = sec_get("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK="
                     f"{cik}&type=ZZZZ&dateb=&owner=include&count=10&output=atom", tries=2, timeout=30)
         if r is None:
@@ -660,7 +665,7 @@ def enrich(f13, cmap):
         d = re.search(rb"<assigned-sic-desc>\s*(.*?)\s*</assigned-sic-desc>", r.content)
         sics[cik] = [m.group(1).decode() if m else "", d.group(1).decode("utf-8", "ignore") if d else ""]
     if need:
-        log(f"섹터: 업종코드 {min(len(need), budget)}개 조회 (남은 {max(0, len(need) - budget)}개)")
+        log(f"섹터: 업종코드 {done_n}개 조회 ({time.time() - t0:.0f}초, 남은 {max(0, len(need) - done_n)}개)")
     save_json(SECTOR_FILE, smap)
 
     sw = {k: [0.0, 0] for k in SECTORS}
