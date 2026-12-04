@@ -1105,6 +1105,14 @@ def main():
             h.setdefault("sx", 12)
             h.setdefault("mc", None)
 
+    # Form 4의 '보유 주식수'가 13F 보유의 절반도 안 되면 자회사 한 계좌 숫자이므로 표시하지 않음
+    by_tk = {h.get("tk"): h for h in f13["holdings"] if h.get("tk")}
+    for e in g_events:
+        h = by_tk.get(e.get("tk"))
+        if e.get("src") == "F4" and e.get("sh") and h and h["s"] and e["sh"] < h["s"] * 0.5:
+            e["sh"] = None
+            e["t"] = e["t"].split(" → 보유")[0]
+
     # 직전 신고가 없어 '보고'로만 남은 13G 정정은 직전 13F 주식수와 비교해 매수/매도 판단
     by_c = {h["c"]: h for h in f13["holdings"] + f13["exits"]}
     for e in g_events:

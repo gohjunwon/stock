@@ -184,7 +184,10 @@ def _d(x):
 
 def concept_ttm(cik, concepts, unit):
     """회사별 공시(companyconcept)에서 최근 4개 분기 합(TTM)과 1년 전 TTM을 직접 계산.
-    TTM = 직전 회계연도 + 올해 누적 − 작년 같은 기간 누적. 반환 (현재, 1년전, 기준일) 또는 None"""
+    TTM = 직전 회계연도 + 올해 누적 − 작년 같은 기간 누적. 반환 (현재, 1년전, 기준일) 또는 None
+    후보 개념이 여럿이면 가장 최근 기준일까지 계산되는 것을 씁니다(예전에만 쓰던 개념 이름 배제)."""
+    unit = unit.replace("-per-", "/")       # 회사별 자료는 'USD/shares' 표기
+    best = None
     for c in concepts:
         r = U.sec_get(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{int(cik):010d}/us-gaap/{c}.json", tries=2, timeout=40)
         if r is None:
@@ -223,12 +226,16 @@ def concept_ttm(cik, concepts, unit):
                 continue
             pend = next((e for e in ends if 350 <= (_d(end) - _d(e)).days <= 380), None)
             prev = ttm_at(pend) if pend else None
-            return cur, prev, end
-    return None
+            if best is None or end > best[2]:
+                best = (cur, prev, end)
+            break
+    return best
 
 
 def fix_offcal(fund, ciks, cache, Y, LQ):
     """달력 분기 자료로는 최근 실적이 안 나오는 회사(6월·9월 결산 등)를 회사별 자료로 보충. 1주일마다 다시."""
+    if cache is not None and cache.get("ttm_fix_v") != 2:
+        cache["ttm_fix"], cache["ttm_fix_v"] = {}, 2
     store = cache.setdefault("ttm_fix", {}) if cache is not None else {}
     week = (NOW - timedelta(days=7)).strftime("%Y-%m-%d")
     t0, n = time.time(), 0
@@ -252,8 +259,9 @@ def fix_offcal(fund, ciks, cache, Y, LQ):
                     T[key] = res
             ent = store[cik] = {"day": NOW.strftime("%Y-%m-%d"), "T": T}
             n += 1
-        T = ent.get("T") or {}
-        if "rev" in T and "ni" in T and T["rev"][2] >= (NOW - timedelta(days=200)).strftime("%Y-%m-%d"):
+        fresh = (NOW - timedelta(days=200)).strftime("%Y-%m-%d")
+        T = {k: v for k, v in (ent.get("T") or {}).items() if v and v[2] >= fresh}
+        if "rev" in T and "ni" in T:
             f["T"] = {k: (v[0], v[1], v[2], LQ) for k, v in T.items()}
     if n:
         U.log(f"대가: 결산월이 다른 회사 {n}곳 실적을 회사별 공시로 보충")
